@@ -189,6 +189,7 @@ export class LocalApiError extends Error {
 
 const ERROR_MESSAGE_BY_CODE: Record<string, string> = {
   missing_token: '로그인이 필요합니다. 다시 로그인한 뒤 시도해 주세요.',
+  invalid_stream_token: '영상 스트림 토큰이 만료되었거나 올바르지 않습니다.',
   invalid_token: '로그인 정보를 확인하지 못했습니다. 다시 시도해 주세요.',
   token_expired: '로그인 세션이 만료되었습니다. 다시 시도해 주세요.',
   email_not_allowed: '허용되지 않은 계정입니다.',
@@ -827,6 +828,44 @@ export async function downloadLocalFile(
     onProgress: options.onProgress,
   });
   return { blob, fileName, contentType };
+}
+
+// ---------------------------------------------------------------------------
+// 영상 스트리밍 (<video> 용 단기 토큰)
+// ---------------------------------------------------------------------------
+
+export interface LocalStreamTokenResult {
+  ok: true;
+  token: string;
+  expires_in: number;
+}
+
+/**
+ * `POST /api/stream-token` — `<video src>` 는 Authorization 헤더를 붙일 수 없어서,
+ * 파일 경로 하나에 묶인 단기 토큰(서버 기본 2시간)을 발급받습니다.
+ * (Bearer 인증 필요 · 401 이면 토큰을 1회 재발급해 재시도)
+ */
+export async function createStreamToken(
+  serverUrl: string,
+  getIdToken: (forceRefresh?: boolean) => Promise<string>,
+  path: string,
+  signal?: AbortSignal
+): Promise<LocalStreamTokenResult> {
+  const ctx: LocalApiContext = { serverUrl, getIdToken, signal };
+  return requestJson<LocalStreamTokenResult>(ctx, '/api/stream-token', {
+    method: 'POST',
+    json: { path },
+    signal,
+  });
+}
+
+/**
+ * `<video src>` 에 바로 넣는 스트리밍 주소 — `GET /api/download?path=...&inline=1&st=<token>`.
+ * 요청이 Authorization 헤더 없이 가므로, 미리 발급받은 `token` 이 정확히 같은 `path` 에만 유효합니다.
+ */
+export function buildStreamUrl(serverUrl: string, path: string, token: string): string {
+  const qs = encodeQuery({ path, inline: 1, st: token });
+  return buildUrl(serverUrl, `/api/download${qs}`);
 }
 
 /** 로컬 서버 오류에서 화면에 보여 줄 한글 메시지를 꺼냅니다. */

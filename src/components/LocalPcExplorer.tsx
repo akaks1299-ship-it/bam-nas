@@ -11,6 +11,7 @@ import {
   FileCode,
   FileImage,
   FileText,
+  Film,
   Folder,
   FolderInput,
   FolderPlus,
@@ -33,14 +34,17 @@ import {
 } from 'lucide-react';
 import { BAM_STORAGE_LIMIT_BYTES } from '../lib/bamConfig';
 import {
+  buildStreamUrl,
   checkLocalHealth,
   createLocalFolder,
+  createStreamToken,
   deleteLocalTrash,
   downloadLocalFile,
   fetchLocalStatus,
   isLocalNetworkError,
   listLocal,
   listLocalTrash,
+  LocalApiError,
   localErrorMessage,
   moveLocal,
   renameLocal,
@@ -115,21 +119,35 @@ function folderLabelOfPath(path: string): string {
   return parts.length > 0 ? parts[parts.length - 1] : PLACEHOLDER_ROOT_LABEL;
 }
 
-type PreviewKind = 'image' | 'text' | 'pdf';
+type PreviewKind = 'image' | 'text' | 'pdf' | 'video';
+
+// 영상 미리보기: 브라우저가 바로 재생할 수 있는 확장자 (서버 Range 206 스트리밍)
+const VIDEO_PREVIEW_EXTENSIONS = new Set(['mp4', 'webm', 'mov', 'm4v']);
+// MKV 는 브라우저 코덱 미지원 → 안내 + 다운로드 유도
+const VIDEO_UNSUPPORTED_EXTENSIONS = new Set(['mkv']);
+// PC 서버가 영상 스트리밍 패치 전(404/405)일 때 Blob URL 폴백 상한
+const MAX_VIDEO_BLOB_FALLBACK_BYTES = 100 * 1024 * 1024;
 
 // isTextPreviewable 은 mime 에 'xml' 포함 여부를 보는데 Office(openxmlformats)·HWP 까지
 // 텍스트로 잡히므로, 로컬 미리보기에서는 이런 바이너리 문서를 텍스트에서 제외합니다.
 const BINARY_DOCUMENT_EXTENSIONS = new Set([
   'xlsx', 'xls', 'docx', 'doc', 'pptx', 'ppt', 'hwp', 'hwpx',
-  'zip', '7z', 'rar', 'mp4', 'mkv', 'mov', 'mp3', 'exe',
+  'zip', '7z', 'rar', 'mp3', 'exe',
 ]);
+
+function fileExtensionOf(name: string): string {
+  const idx = name.lastIndexOf('.');
+  if (idx < 0) return '';
+  return name.slice(idx + 1).toLowerCase();
+}
 
 function previewKindOf(item: Pick<LocalItem, 'kind' | 'name' | 'mime_type'>): PreviewKind | null {
   if (item.kind !== 'file') return null;
   if (isImagePreviewable(item.mime_type, item.name)) return 'image';
   if (isPdfPreviewable(item.mime_type, item.name)) return 'pdf';
+  const ext = fileExtensionOf(item.name);
+  if (VIDEO_PREVIEW_EXTENSIONS.has(ext) || VIDEO_UNSUPPORTED_EXTENSIONS.has(ext)) return 'video';
   const lowerMime = (item.mime_type || '').toLowerCase();
-  const ext = (item.name.split('.').pop() || '').toLowerCase();
   if (
     BINARY_DOCUMENT_EXTENSIONS.has(ext) ||
     lowerMime.includes('openxmlformats') ||
@@ -153,6 +171,10 @@ function LocalItemIcon({
   className?: string;
 }) {
   if (item.kind === 'folder') return <Folder className={`${className} text-violet-600`} />;
+  const ext = fileExtensionOf(item.name);
+  if (VIDEO_PREVIEW_EXTENSIONS.has(ext) || VIDEO_UNSUPPORTED_EXTENSIONS.has(ext)) {
+    return <Film className={`${className} text-rose-500`} />;
+  }
   const cat = getFileCategory('file', item.mime_type, item.name);
   switch (cat) {
     case 'image':
@@ -682,6 +704,12 @@ interface LocalPreviewState {
   objectUrl: string | null;
   text: string | null;
   truncated?: boolean;
+  /** 영상: <video src> 에 바로 넣는 단기 토큰 스트리밍 주소 */
+  streamUrl?: string | null;
+  /** 영상: 재생 대신 보여 줄 안내 (MKV·패치 전 대용량·코덱 오류 등) */
+  videoMessage?: string | null;
+  /** 영상: <video> 아래 작은 안내 (Blob 폴백 등) */
+  notice?: string | null;
 }
 
 export function LocalPcExplorer({
@@ -743,6 +771,7 @@ export function LocalPcExplorer({
   // 미리보기 모달 (Blob URL 생성 · 해제)
   const [preview, setPreview] = useState<LocalPreviewState | null>(null);
   const previewUrlRef = useRef<string | null>(null);
+  const previewVideoRef = useRef<HTMLVideoElement | null>(null);
 
   // 동시 요청 중 마지막 요청만 반영
   const listSeqRef = useRef(0);
@@ -774,6 +803,17 @@ export function LocalPcExplorer({
   // 미리보기 Blob URL 정리
   useEffect(() => {
     return () => {
+      const video = previewVideoRef.current;
+      if (video) {
+        try {
+          video.pause();
+          video.removeAttribute('src');
+          video.load();
+        } catch {
+          // 이미 언마운트된 요소 등은 무시
+        }
+        previewVideoRef.current = null;
+      }
       if (previewUrlRef.current) {
         URL.revokeObjectURL(previewUrlRef.current);
         previewUrlRef.current = null;
@@ -1197,7 +1237,21 @@ export function LocalPcExplorer({
     }
   };
 
+  const stopPreviewVideo = () => {
+    const video = previewVideoRef.current;
+    if (!video) return;
+    try {
+      video.pause();
+      video.removeAttribute('src');
+      video.load();
+    } catch {
+      // 무시
+    }
+    previewVideoRef.current = null;
+  };
+
   const closePreview = () => {
+    stopPreviewVideo();
     if (previewUrlRef.current) {
       URL.revokeObjectURL(previewUrlRef.current);
       previewUrlRef.current = null;
@@ -1205,12 +1259,123 @@ export function LocalPcExplorer({
     setPreview(null);
   };
 
+  const openVideoPreview = async (item: LocalItem) => {
+    const ext = fileExtensionOf(item.name);
+    if (VIDEO_UNSUPPORTED_EXTENSIONS.has(ext)) {
+      setPreview({
+        item,
+        kind: 'video',
+        loading: false,
+        error: null,
+        objectUrl: null,
+        text: null,
+        streamUrl: null,
+        videoMessage:
+          'MKV 영상은 브라우저가 코덱을 지원하지 않아 바로 재생할 수 없어요. 다운로드해서 PC 플레이어로 재생해 주세요.',
+        notice: null,
+      });
+      return;
+    }
+    setPreview({
+      item,
+      kind: 'video',
+      loading: true,
+      error: null,
+      objectUrl: null,
+      text: null,
+      streamUrl: null,
+      videoMessage: null,
+      notice: null,
+    });
+    try {
+      // 1) 단기 토큰 발급 → <video src> 직접 스트리밍 (Range 206 즉시 재생·탐색)
+      const { token } = await createStreamToken(serverUrl, getIdToken, item.path);
+      const streamUrl = buildStreamUrl(serverUrl, item.path, token);
+      setPreview({
+        item,
+        kind: 'video',
+        loading: false,
+        error: null,
+        objectUrl: null,
+        text: null,
+        streamUrl,
+        videoMessage: null,
+        notice: null,
+      });
+    } catch (err) {
+      if (isAbortError(err)) return;
+      // 2) PC 서버가 영상 스트리밍 패치 전(404/405)이면 → 100MB 이하는 Blob URL 폴백
+      const patchMissing = err instanceof LocalApiError && (err.status === 404 || err.status === 405);
+      if (!patchMissing) {
+        handleConnectionIfNeeded(err);
+        setPreview({
+          item,
+          kind: 'video',
+          loading: false,
+          error: localErrorMessage(err, '영상 미리보기를 불러오지 못했습니다.'),
+          objectUrl: null,
+          text: null,
+        });
+        return;
+      }
+      if (item.size <= MAX_VIDEO_BLOB_FALLBACK_BYTES) {
+        try {
+          const { blob } = await downloadLocalFile(ctx, item.path, { inline: true });
+          const typed = new Blob([blob], {
+            type: item.mime_type || blob.type || 'video/mp4',
+          });
+          const url = URL.createObjectURL(typed);
+          previewUrlRef.current = url;
+          setPreview({
+            item,
+            kind: 'video',
+            loading: false,
+            error: null,
+            objectUrl: url,
+            text: null,
+            streamUrl: null,
+            videoMessage: null,
+            notice: 'PC 서버 영상 패치 전이라 파일을 통째로 받아 재생했어요. 큰 영상 빨리감기하려면 서버 패치 적용이 필요합니다.',
+          });
+        } catch (inner) {
+          if (isAbortError(inner)) return;
+          handleConnectionIfNeeded(inner);
+          setPreview({
+            item,
+            kind: 'video',
+            loading: false,
+            error: localErrorMessage(inner, '영상 미리보기를 불러오지 못했습니다.'),
+            objectUrl: null,
+            text: null,
+          });
+        }
+      } else {
+        setPreview({
+          item,
+          kind: 'video',
+          loading: false,
+          error: null,
+          objectUrl: null,
+          text: null,
+          streamUrl: null,
+          videoMessage: 'PC 서버 영상 패치 적용 후 스트리밍 가능 · 지금은 다운로드로 보세요',
+          notice: null,
+        });
+      }
+    }
+  };
+
   const openPreview = async (item: LocalItem) => {
     const kind = previewKindOf(item);
     if (!kind) return;
+    stopPreviewVideo();
     if (previewUrlRef.current) {
       URL.revokeObjectURL(previewUrlRef.current);
       previewUrlRef.current = null;
+    }
+    if (kind === 'video') {
+      await openVideoPreview(item);
+      return;
     }
     setPreview({ item, kind, loading: true, error: null, objectUrl: null, text: null });
     try {
@@ -2384,7 +2549,7 @@ export function LocalPcExplorer({
         </div>
       )}
 
-      {/* 미리보기 모달 (이미지 · 텍스트 · PDF) */}
+      {/* 미리보기 모달 (이미지 · 텍스트 · PDF · 영상) */}
       {preview && (
         <div className={MODAL_OVERLAY} role="dialog" aria-modal="true" aria-label={`${preview.item.name} 미리보기`}>
           <div className="w-full max-w-3xl max-h-[90vh] bg-white border border-slate-200 rounded-xl shadow-lg flex flex-col overflow-hidden">
@@ -2398,9 +2563,12 @@ export function LocalPcExplorer({
                 </p>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
-                {preview.kind !== 'text' && !preview.loading && !preview.error && (
+                {preview.kind !== 'text' &&
+                  !preview.loading &&
+                  !preview.error &&
+                  (preview.objectUrl || preview.streamUrl) && (
                   <a
-                    href={preview.objectUrl || '#'}
+                    href={preview.objectUrl || preview.streamUrl || '#'}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="px-2.5 py-1.5 text-[11px] font-medium text-violet-700 bg-violet-50 border border-violet-200 hover:bg-violet-100 rounded-lg"
@@ -2446,6 +2614,54 @@ export function LocalPcExplorer({
                   title={`${preview.item.name} 미리보기`}
                   className="w-full h-[70vh] bg-white border border-slate-200 rounded-lg"
                 />
+              ) : preview.kind === 'video' ? (
+                preview.videoMessage ? (
+                  <div className="min-h-[240px] flex flex-col items-center justify-center gap-3 text-center px-4 py-8">
+                    <Film className="w-9 h-9 text-violet-300" />
+                    <p className="text-xs text-slate-600 leading-relaxed max-w-md break-words">
+                      {preview.videoMessage}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => void handleDownload(preview.item)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-violet-700 bg-violet-50 border border-violet-200 hover:bg-violet-100 rounded-lg"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      다운로드
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex flex-col items-center">
+                    <video
+                      ref={previewVideoRef}
+                      key={preview.streamUrl || preview.objectUrl || preview.item.path}
+                      controls
+                      playsInline
+                      autoPlay
+                      preload="metadata"
+                      src={preview.streamUrl || preview.objectUrl || ''}
+                      className="max-h-[70vh] w-full bg-black rounded-lg"
+                      onError={() => {
+                        setPreview((prev) =>
+                          prev && prev.kind === 'video'
+                            ? {
+                                ...prev,
+                                streamUrl: null,
+                                videoMessage:
+                                  '영상을 재생하지 못했습니다. 브라우저가 지원하지 않는 코덱/형식일 수 있어요. 다운로드해서 PC 플레이어로 재생해 주세요.',
+                                notice: null,
+                              }
+                            : prev
+                        );
+                      }}
+                    />
+                    {preview.notice && (
+                      <p className="mt-2 text-[11px] text-amber-700 text-center break-words">
+                        {preview.notice}
+                      </p>
+                    )}
+                  </div>
+                )
               ) : (
                 <div className="flex items-center justify-center min-h-[240px]">
                   <img
