@@ -45,8 +45,20 @@ Firebase 콘솔 → 프로젝트 `brave-gate-dlhpf` → Firestore Database → *
 | Worker | `teamvault-nas-r2` | `bam-nas-r2` |
 | 상한 | 100GB | 200GB |
 | 로그인 | 경남회관 초대 코드 | `ckehqja@gmail.com` 단독 |
-| SW 캐시 | `gyeongnam-nas-*` | `bam-nas-bam-v2` (`scope: /bam-nas/`) |
+| SW 캐시 | `gyeongnam-nas-*` | `bam-nas-bam-v3` (`scope: /bam-nas/`) |
 | 테마 | 앰버/골드 | 연보라(라벤더) `#d8b4fe → #a78bfa` |
+
+## 저장소 모드 두 가지 — ☁️ OneDrive(기본) | 💻 내 PC (D:\BamNAS)
+
+사이드바와 모바일 상단 헤더의 탭으로 언제든 전환할 수 있어요. 선택한 모드와 내 PC 서버 주소는 `localStorage`(`bam.storageMode`, `bam.localServerUrl`)에 저장됩니다.
+
+- **☁️ OneDrive (Bam-NAS · 200GB)** — 기존 그대로. 밖에서 / 집 PC가 꺼져 있을 때 사용합니다.
+- **💻 내 PC (D:\BamNAS)** — 집 PC의 `bam-local-server-v1`(기본 `http://127.0.0.1:8765`)과 연결합니다.
+  - `GET /api/health` 로 연결 상태(온라인/오프라인 배지)를 앱 시작·모드 전환·수동 `다시 확인` 때만 1회 확인합니다(주기 폴링 없음).
+  - 오프라인이면 “내 PC가 꺼져 있거나 `실행.bat`이 실행되지 않았어요.” 안내 카드에서 `다시 확인` · `OneDrive로 전환` · `서버 주소 설정`(기본 `http://127.0.0.1:8765`, `cloudflared` HTTPS 터널 주소도 입력 가능)을 제공합니다.
+  - 모든 인증 요청은 `Authorization: Bearer <Firebase ID Token>` 을 보내고, 401이면 `getIdToken(true)` 로 한 번만 재발급해 재시도합니다.
+  - 기능: 폴더 탐색/브레드크럼/뒤로가기, 검색, `↻ D:\ 재스캔`(`POST /api/rescan`), 새 폴더, 다중 파일 업로드(같은 이름 덮어쓰기 확인), `📝 텍스트 작성`, 다운로드, 이름 변경, 이동(폴더 선택), 휴지통 보기/복원/영구 삭제, 이미지·텍스트·PDF 미리보기(Blob URL 생성·해제), 200GB 상한 + D 드라이브 실제 여유 공간 표시, 목록/격자 보기 전환.
+  - 구현 파일: `src/lib/localServerApi.ts`, `src/components/LocalPcExplorer.tsx`, `src/components/StorageModeSwitch.tsx`.
 
 ## 기능 (기존 경남회관 NAS 최신 기능 유지)
 

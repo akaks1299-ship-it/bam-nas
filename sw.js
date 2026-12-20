@@ -10,7 +10,7 @@
  */
 
 const CACHE_PREFIX = 'bam-nas-';
-const CACHE_VERSION = 'bam-v2';
+const CACHE_VERSION = 'bam-v3';
 const CACHE_NAME = `${CACHE_PREFIX}${CACHE_VERSION}`;
 const BASE_PATH = '/bam-nas/';
 

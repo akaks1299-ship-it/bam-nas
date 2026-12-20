@@ -1,0 +1,2479 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  ArrowUpDown,
+  CheckCircle2,
+  ChevronRight,
+  Cloud,
+  Download,
+  Eye,
+  FileArchive,
+  FileCode,
+  FileImage,
+  FileText,
+  Folder,
+  FolderInput,
+  FolderPlus,
+  HardDrive,
+  Laptop,
+  LayoutGrid,
+  List,
+  Loader2,
+  Pencil,
+  RefreshCw,
+  RotateCcw,
+  RotateCw,
+  Search,
+  ShieldCheck,
+  Trash2,
+  Upload,
+  Wifi,
+  X,
+  XCircle,
+} from 'lucide-react';
+import { BAM_STORAGE_LIMIT_BYTES } from '../lib/bamConfig';
+import {
+  checkLocalHealth,
+  createLocalFolder,
+  deleteLocalTrash,
+  downloadLocalFile,
+  fetchLocalStatus,
+  isLocalNetworkError,
+  listLocal,
+  listLocalTrash,
+  localErrorMessage,
+  moveLocal,
+  renameLocal,
+  rescanLocal,
+  restoreLocal,
+  searchLocal,
+  trashLocal,
+  uploadLocalFile,
+  validateLocalServerUrl,
+  type LocalApiContext,
+  type LocalHealthState,
+  type LocalItem,
+  type LocalSortField,
+  type LocalSortOrder,
+  type LocalStatus,
+  type LocalTrashItem,
+} from '../lib/localServerApi';
+import {
+  formatBytes,
+  getFileCategory,
+  isImagePreviewable,
+  isPdfPreviewable,
+  isTextPreviewable,
+  SCHEMA_LIMITS,
+} from '../lib/validation';
+import { isAbortError } from '../lib/downloadTransfer';
+
+// ---------------------------------------------------------------------------
+// 공통 작은 도우미
+// ---------------------------------------------------------------------------
+
+const TEXT_FILE_EXTENSION_RE = /\.[A-Za-z0-9]{1,10}$/;
+const INVALID_FILENAME_CHARS_RE = /[\\/:*?"<>|\u0000-\u001f]/;
+const PLACEHOLDER_ROOT_LABEL = 'D:\\BamNAS';
+
+function formatLocalDateTime(epochSeconds: number | null | undefined): string {
+  if (!epochSeconds || !Number.isFinite(epochSeconds)) return '—';
+  const d = new Date(epochSeconds * 1000);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  return `${y}.${m}.${day} ${hh}:${mm}`;
+}
+
+function formatLocalShortDate(epochSeconds: number | null | undefined): string {
+  if (!epochSeconds || !Number.isFinite(epochSeconds)) return '';
+  const d = new Date(epochSeconds * 1000);
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${m}.${day}`;
+}
+
+function formatScanTime(epochSeconds: number | null | undefined): string {
+  if (!epochSeconds || !Number.isFinite(epochSeconds)) return '아직 없음';
+  const d = new Date(epochSeconds * 1000);
+  const now = new Date();
+  const sameDay =
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate();
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  if (sameDay) return `오늘 ${hh}:${mm}`;
+  return `${d.getMonth() + 1}.${d.getDate()} ${hh}:${mm}`;
+}
+
+function folderLabelOfPath(path: string): string {
+  if (!path) return PLACEHOLDER_ROOT_LABEL;
+  const parts = path.split('/').filter(Boolean);
+  return parts.length > 0 ? parts[parts.length - 1] : PLACEHOLDER_ROOT_LABEL;
+}
+
+type PreviewKind = 'image' | 'text' | 'pdf';
+
+function previewKindOf(item: Pick<LocalItem, 'kind' | 'name' | 'mime_type'>): PreviewKind | null {
+  if (item.kind !== 'file') return null;
+  if (isImagePreviewable(item.mime_type, item.name)) return 'image';
+  if (isTextPreviewable(item.mime_type, item.name)) return 'text';
+  if (isPdfPreviewable(item.mime_type, item.name)) return 'pdf';
+  return null;
+}
+
+function LocalItemIcon({
+  item,
+  className = 'w-4 h-4',
+}: {
+  item: Pick<LocalItem, 'kind' | 'name' | 'mime_type'>;
+  className?: string;
+}) {
+  if (item.kind === 'folder') return <Folder className={`${className} text-violet-600`} />;
+  const cat = getFileCategory('file', item.mime_type, item.name);
+  switch (cat) {
+    case 'image':
+      return <FileImage className={`${className} text-emerald-600`} />;
+    case 'code':
+      return <FileCode className={`${className} text-amber-600`} />;
+    case 'archive':
+      return <FileArchive className={`${className} text-slate-600`} />;
+    default:
+      return <FileText className={`${className} text-slate-600`} />;
+  }
+}
+
+const MODAL_OVERLAY =
+  'fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4';
+const MODAL_CARD =
+  'w-full bg-white border border-slate-200 rounded-xl shadow-lg p-5 sm:p-6 max-h-[90vh] overflow-y-auto';
+
+// ---------------------------------------------------------------------------
+// 오프라인 안내 카드 + 서버 주소 설정
+// ---------------------------------------------------------------------------
+
+export interface LocalPcOfflineCardProps {
+  serverUrl: string;
+  health: LocalHealthState;
+  errorMessage?: string | null;
+  onRecheck: () => void;
+  onSwitchToOneDrive: () => void;
+  onSaveServerUrl: (url: string) => void;
+}
+
+export function LocalPcOfflineCard({
+  serverUrl,
+  health,
+  errorMessage,
+  onRecheck,
+  onSwitchToOneDrive,
+  onSaveServerUrl,
+}: LocalPcOfflineCardProps) {
+  const [editing, setEditing] = useState(false);
+  const [urlInput, setUrlInput] = useState(serverUrl);
+  const [urlError, setUrlError] = useState<string | null>(null);
+  const checking = health === 'checking';
+
+  useEffect(() => {
+    setUrlInput(serverUrl);
+  }, [serverUrl]);
+
+  const submitUrl = (e: React.FormEvent) => {
+    e.preventDefault();
+    const result = validateLocalServerUrl(urlInput);
+    if (!result.ok) {
+      setUrlError(result.message || '서버 주소를 확인해 주세요.');
+      return;
+    }
+    setUrlError(null);
+    onSaveServerUrl(result.url);
+    setEditing(false);
+  };
+
+  return (
+    <div className="flex-1 min-w-0 min-h-0 overflow-y-auto bg-[#faf8ff] flex items-center justify-center p-4 sm:p-6">
+      <div className="w-full max-w-md bg-white border border-violet-200 rounded-2xl shadow-[0_18px_50px_-30px_rgba(109,40,217,0.55)] px-5 py-7 sm:px-7 sm:py-8 text-center">
+        <div className="mx-auto w-14 h-14 rounded-2xl bg-violet-50 border border-violet-200 flex items-center justify-center">
+          <Laptop className="w-7 h-7 text-violet-600" />
+        </div>
+        <h2 className="mt-4 text-lg font-extrabold tracking-tight text-violet-950">
+          내 PC에 연결할 수 없어요
+        </h2>
+        <p className="mt-2 text-sm text-slate-700 leading-relaxed break-keep">
+          내 PC가 꺼져 있거나{' '}
+          <code className="px-1.5 py-0.5 rounded bg-violet-50 border border-violet-200 text-violet-800 font-mono text-[11px]">
+            실행.bat
+          </code>
+          이 실행되지 않았어요.
+        </p>
+        <p className="mt-1.5 text-xs text-slate-500 leading-relaxed break-keep">
+          집 PC에서{' '}
+          <code className="px-1 py-0.5 rounded bg-slate-100 text-slate-700 font-mono text-[11px]">
+            실행.bat
+          </code>
+          을 실행한 뒤 다시 확인을 눌러 주세요. 밖에 있거나 PC가 꺼져 있다면 OneDrive로 전환하면 그대로 쓸 수 있어요.
+        </p>
+
+        {errorMessage && (
+          <p className="mt-3 text-[11px] text-rose-600 bg-rose-50 border border-rose-100 rounded-lg px-3 py-2 text-left break-words">
+            {errorMessage}
+          </p>
+        )}
+
+        <div className="mt-5 flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2">
+          <button
+            type="button"
+            onClick={onRecheck}
+            disabled={checking}
+            className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-xs font-semibold text-white bg-violet-600 hover:bg-violet-700 disabled:opacity-60 rounded-xl transition-colors whitespace-nowrap"
+          >
+            {checking ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <RefreshCw className="w-3.5 h-3.5" />
+            )}
+            {checking ? '확인 중...' : '다시 확인'}
+          </button>
+          <button
+            type="button"
+            onClick={onSwitchToOneDrive}
+            className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-xs font-semibold text-violet-800 bg-violet-50 border border-violet-200 hover:bg-violet-100 rounded-xl transition-colors whitespace-nowrap"
+          >
+            <Cloud className="w-3.5 h-3.5" />
+            OneDrive로 전환
+          </button>
+        </div>
+
+        <div className="mt-5 pt-4 border-t border-violet-100 text-left">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold text-violet-500">내 PC 서버 주소</span>
+            {!editing && (
+              <button
+                type="button"
+                onClick={() => {
+                  setUrlInput(serverUrl);
+                  setUrlError(null);
+                  setEditing(true);
+                }}
+                className="text-[11px] font-semibold text-violet-600 hover:text-violet-800 underline underline-offset-2"
+              >
+                서버 주소 설정
+              </button>
+            )}
+          </div>
+          {!editing ? (
+            <p className="mt-1 text-xs font-mono text-slate-700 break-all bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
+              {serverUrl}
+            </p>
+          ) : (
+            <form onSubmit={submitUrl} className="mt-1.5 space-y-2">
+              <input
+                type="text"
+                autoFocus
+                value={urlInput}
+                onChange={(e) => {
+                  setUrlInput(e.target.value);
+                  if (urlError) setUrlError(null);
+                }}
+                placeholder="http://127.0.0.1:8765"
+                aria-label="내 PC 서버 주소"
+                className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg focus:outline-none focus:border-violet-600"
+              />
+              <p className="text-[11px] text-slate-500 leading-relaxed break-keep">
+                기본은 <span className="font-mono">http://127.0.0.1:8765</span> 예요. 나중에 cloudflared 같은 HTTPS 터널 주소를 넣어 밖에서도 연결할 수 있어요.
+              </p>
+              {urlError && <p className="text-[11px] text-rose-600">{urlError}</p>}
+              <div className="flex justify-end gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditing(false);
+                    setUrlError(null);
+                    setUrlInput(serverUrl);
+                  }}
+                  className="px-3 py-1.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100 rounded-lg"
+                >
+                  취소
+                </button>
+                <button
+                  type="submit"
+                  className="px-3 py-1.5 text-[11px] font-semibold text-white bg-violet-600 hover:bg-violet-700 rounded-lg"
+                >
+                  저장 후 확인
+                </button>
+              </div>
+            </form>
+          )}
+        </div>
+
+        <p className="mt-4 flex items-start gap-1.5 text-[11px] text-slate-400 leading-relaxed text-left">
+          <ShieldCheck className="w-3.5 h-3.5 shrink-0 mt-px text-violet-400" />
+          처음 연결할 때 Chrome이 ‘로컬 네트워크 접근’을 물으면 허용을 눌러 주세요. 연결 확인은 서버가 켜져 있는지만 확인하고 파일은 읽지 않아요.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 로컬 서버 오프라인 → 주소 변경 모달 (온라인 중에도 주소 변경 가능)
+// ---------------------------------------------------------------------------
+
+function LocalServerAddressModal({
+  serverUrl,
+  onClose,
+  onSave,
+  onTestHealth,
+}: {
+  serverUrl: string;
+  onClose: () => void;
+  onSave: (url: string) => void;
+  onTestHealth: (url: string) => Promise<{ online: boolean; error?: string }>;
+}) {
+  const [urlInput, setUrlInput] = useState(serverUrl);
+  const [error, setError] = useState<string | null>(null);
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<{ online: boolean; message: string } | null>(null);
+
+  const normalizedResult = validateLocalServerUrl(urlInput);
+
+  const handleTest = async () => {
+    const result = validateLocalServerUrl(urlInput);
+    if (!result.ok) {
+      setError(result.message || '서버 주소를 확인해 주세요.');
+      return;
+    }
+    setError(null);
+    setTesting(true);
+    setTestResult(null);
+    const health = await onTestHealth(result.url);
+    setTesting(false);
+    setTestResult(
+      health.online
+        ? { online: true, message: '연결 성공! 밤 로컬 서버가 온라인입니다.' }
+        : { online: false, message: health.error || '연결할 수 없습니다.' }
+    );
+  };
+
+  const handleSave = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!normalizedResult.ok) {
+      setError(normalizedResult.message || '서버 주소를 확인해 주세요.');
+      return;
+    }
+    onSave(normalizedResult.url);
+  };
+
+  return (
+    <div className={MODAL_OVERLAY} role="dialog" aria-modal="true" aria-label="내 PC 서버 주소 설정">
+      <div className={`${MODAL_CARD} max-w-md`}>
+        <h3 className="text-base font-semibold text-slate-900 mb-1">내 PC 서버 주소 설정</h3>
+        <p className="text-xs text-slate-500 mb-4 leading-relaxed">
+          기본 주소는 <span className="font-mono">http://127.0.0.1:8765</span> 예요. 집 와이파이에서는 PC의 내부 IP나{' '}
+          <span className="font-mono">cloudflared</span> 같은 HTTPS 터널 주소도 입력할 수 있어요.
+        </p>
+        <form onSubmit={handleSave} className="space-y-3">
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1" htmlFor="local-server-url-input">
+              서버 주소
+            </label>
+            <input
+              id="local-server-url-input"
+              type="text"
+              autoFocus
+              value={urlInput}
+              onChange={(e) => {
+                setUrlInput(e.target.value);
+                if (error) setError(null);
+                setTestResult(null);
+              }}
+              placeholder="http://127.0.0.1:8765"
+              className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:border-violet-600"
+            />
+          </div>
+          {(error || (testResult && !testResult.online)) && (
+            <p className="text-xs text-rose-600 break-words">{error || testResult?.message}</p>
+          )}
+          {testResult?.online && (
+            <p className="text-xs text-emerald-700 flex items-center gap-1.5">
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              {testResult.message}
+            </p>
+          )}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => void handleTest()}
+              disabled={testing}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-violet-700 bg-violet-50 border border-violet-200 hover:bg-violet-100 disabled:opacity-60 rounded-lg"
+            >
+              {testing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Wifi className="w-3.5 h-3.5" />}
+              연결 테스트
+            </button>
+            <div className="flex items-center gap-1.5 ml-auto">
+              <button
+                type="button"
+                onClick={onClose}
+                disabled={testing}
+                className="px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg disabled:opacity-60"
+              >
+                취소
+              </button>
+              <button
+                type="submit"
+                disabled={testing}
+                className="px-4 py-2 text-xs font-medium text-white bg-violet-600 hover:bg-violet-700 disabled:opacity-60 rounded-lg"
+              >
+                저장
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 이동(폴더 선택) 모달 — 서버의 /api/list 를 이용해 폴더를 하나씩 탐색
+// ---------------------------------------------------------------------------
+
+function LocalMoveModal({
+  ctx,
+  targets,
+  onClose,
+  onMoved,
+}: {
+  ctx: LocalApiContext;
+  targets: LocalItem[];
+  onClose: () => void;
+  onMoved: (destPath: string) => void;
+}) {
+  const [destPath, setDestPath] = useState('');
+  const [folders, setFolders] = useState<LocalItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    listLocal(ctx, destPath, 'name', 'asc')
+      .then((res) => {
+        if (!cancelled) setFolders((res.items || []).filter((i) => i.kind === 'folder'));
+      })
+      .catch((err) => {
+        if (!cancelled) setError(localErrorMessage(err));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [ctx, destPath]);
+
+  const crumbs = useMemo(() => {
+    const parts = destPath.split('/').filter(Boolean);
+    let acc = '';
+    return parts.map((part) => {
+      acc = acc ? `${acc}/${part}` : part;
+      return { name: part, path: acc };
+    });
+  }, [destPath]);
+
+  const invalidReason = useMemo(() => {
+    for (const target of targets) {
+      if (
+        target.kind === 'folder' &&
+        (destPath === target.path || destPath.startsWith(`${target.path}/`))
+      ) {
+        return `'${target.name}' 폴더 안으로는 옮길 수 없습니다.`;
+      }
+    }
+    if (targets.length > 0 && targets.every((t) => t.parent === destPath)) {
+      return '이미 이 폴더에 있어요. 다른 폴더를 골라 주세요.';
+    }
+    return null;
+  }, [targets, destPath]);
+
+  const handleMove = async () => {
+    if (invalidReason) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await moveLocal(
+        ctx,
+        targets.map((t) => t.path),
+        destPath
+      );
+      onMoved(destPath);
+    } catch (err) {
+      setError(localErrorMessage(err, '이동에 실패했습니다.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const title =
+    targets.length === 1 ? `'${targets[0].name}' 이동` : `${targets.length}개 항목 이동`;
+
+  return (
+    <div className={MODAL_OVERLAY} role="dialog" aria-modal="true" aria-label="폴더로 이동">
+      <div className={`${MODAL_CARD} max-w-md`}>
+        <h3 className="text-base font-semibold text-slate-900 mb-1">{title}</h3>
+        <p className="text-xs text-slate-500 mb-3">
+          옮길 폴더를 골라 주세요.<br />
+          <span className="font-medium text-slate-700">{PLACEHOLDER_ROOT_LABEL}</span> 기준으로 보여요.
+        </p>
+
+        {/* 현재 목적지 경로 */}
+        <div className="flex items-center flex-wrap gap-1 px-3 py-2 bg-violet-50/70 border border-violet-100 rounded-lg text-xs min-w-0">
+          <button
+            type="button"
+            onClick={() => setDestPath('')}
+            className={`font-semibold rounded px-1 -mx-1 ${
+              destPath === '' ? 'text-violet-900' : 'text-violet-600 hover:text-violet-900'
+            }`}
+          >
+            {PLACEHOLDER_ROOT_LABEL}
+          </button>
+          {crumbs.map((crumb, idx) => (
+            <span key={crumb.path} className="inline-flex items-center gap-1 min-w-0">
+              <ChevronRight className="w-3.5 h-3.5 text-violet-300 shrink-0" />
+              <button
+                type="button"
+                onClick={() => setDestPath(crumb.path)}
+                className={`truncate max-w-[140px] rounded px-1 -mx-1 ${
+                  idx === crumbs.length - 1
+                    ? 'font-semibold text-violet-900'
+                    : 'text-violet-600 hover:text-violet-900'
+                }`}
+              >
+                {crumb.name}
+              </button>
+            </span>
+          ))}
+        </div>
+
+        {/* 폴더 목록 */}
+        <div className="mt-2 border border-slate-200 rounded-lg divide-y divide-slate-100 max-h-56 overflow-y-auto">
+          {loading ? (
+            <div className="px-3 py-6 text-center text-xs text-slate-500 flex items-center justify-center gap-1.5">
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-violet-500" />
+              폴더 목록 불러오는 중...
+            </div>
+          ) : folders.length === 0 ? (
+            <p className="px-3 py-6 text-center text-xs text-slate-500">
+              이 폴더에는 하위 폴더가 없습니다. ‘여기에 이동’을 누르면 바로 옮겨요.
+            </p>
+          ) : (
+            folders.map((folder) => {
+              const disabledBySelf = targets.some(
+                (t) => t.kind === 'folder' && t.path === folder.path
+              );
+              return (
+                <button
+                  key={folder.path}
+                  type="button"
+                  onClick={() => setDestPath(folder.path)}
+                  disabled={disabledBySelf}
+                  title={disabledBySelf ? '옮길 대상 폴더 자신입니다' : `${folder.name}(으)로 들어가기`}
+                  className="w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left text-sm text-slate-800 hover:bg-violet-50 disabled:opacity-40 disabled:hover:bg-white transition-colors"
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    <Folder className="w-4 h-4 text-violet-600 shrink-0" />
+                    <span className="truncate">{folder.name}</span>
+                    {typeof folder.child_count === 'number' && (
+                      <span className="text-[11px] text-slate-400 tabular-nums shrink-0">
+                        {folder.child_count}개
+                      </span>
+                    )}
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                </button>
+              );
+            })
+          )}
+        </div>
+
+        {error && <p className="mt-2 text-xs text-rose-600 break-words">{error}</p>}
+        {invalidReason && <p className="mt-2 text-[11px] text-amber-700">{invalidReason}</p>}
+
+        <div className="flex justify-end gap-2 pt-4">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={busy}
+            className="px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg disabled:opacity-60"
+          >
+            취소
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleMove()}
+            disabled={busy || Boolean(invalidReason)}
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-violet-600 hover:bg-violet-700 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg"
+          >
+            {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FolderInput className="w-3.5 h-3.5" />}
+            여기에 이동
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 메인 — 내 PC (D:\BamNAS) 탐색기
+// ---------------------------------------------------------------------------
+
+export interface LocalPcExplorerProps {
+  /** 'drive' = 폴더 탐색 / 'trash' = 휴지통 */
+  mode: 'drive' | 'trash';
+  serverUrl: string;
+  getIdToken: (forceRefresh?: boolean) => Promise<string>;
+  onToast: (message: string, tone?: 'default' | 'error') => void;
+  onStatusChange?: (status: LocalStatus | null) => void;
+  /** 요청 중 서버가 꺼진 것을 감지했을 때 (App이 health를 다시 확인) */
+  onConnectionLost?: () => void;
+  onSwitchToOneDrive: () => void;
+  onChangeServerUrl: (url: string) => void;
+}
+
+interface LocalUploadTaskItem {
+  id: string;
+  name: string;
+  size: number;
+  status: 'pending' | 'uploading' | 'done' | 'error';
+  progress: number;
+  error?: string;
+}
+
+interface LocalPreviewState {
+  item: LocalItem;
+  kind: PreviewKind;
+  loading: boolean;
+  error: string | null;
+  objectUrl: string | null;
+  text: string | null;
+  truncated?: boolean;
+}
+
+export function LocalPcExplorer({
+  mode,
+  serverUrl,
+  getIdToken,
+  onToast,
+  onStatusChange,
+  onConnectionLost,
+  onSwitchToOneDrive,
+  onChangeServerUrl,
+}: LocalPcExplorerProps) {
+  const ctx = useMemo<LocalApiContext>(
+    () => ({ serverUrl, getIdToken }),
+    [serverUrl, getIdToken]
+  );
+
+  const [status, setStatus] = useState<LocalStatus | null>(null);
+  const [currentPath, setCurrentPath] = useState('');
+  const [items, setItems] = useState<LocalItem[]>([]);
+  const [trashItems, setTrashItems] = useState<LocalTrashItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [listError, setListError] = useState<string | null>(null);
+  const [rescanning, setRescanning] = useState(false);
+  const [busyPath, setBusyPath] = useState<string | null>(null);
+
+  const [searchInput, setSearchInput] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchResults, setSearchResults] = useState<LocalItem[] | null>(null);
+  const [searching, setSearching] = useState(false);
+
+  const [sortField, setSortField] = useState<LocalSortField>('name');
+  const [sortOrder, setSortOrder] = useState<LocalSortOrder>('asc');
+  const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
+
+  const [serverModalOpen, setServerModalOpen] = useState(false);
+
+  // 새 폴더 / 이름 변경 / 이동 / 휴지통 영구 삭제 모달
+  const [newFolderOpen, setNewFolderOpen] = useState(false);
+  const [newFolderName, setNewFolderName] = useState('');
+  const [renameItem, setRenameItem] = useState<LocalItem | null>(null);
+  const [renameName, setRenameName] = useState('');
+  const [moveTargets, setMoveTargets] = useState<LocalItem[] | null>(null);
+  const [deleteTrashTarget, setDeleteTrashTarget] = useState<LocalTrashItem | null>(null);
+  const [modalBusy, setModalBusy] = useState(false);
+  const [modalError, setModalError] = useState<string | null>(null);
+
+  // 텍스트 작성 모달
+  const [textModalOpen, setTextModalOpen] = useState(false);
+  const [textFileName, setTextFileName] = useState('');
+  const [textContent, setTextContent] = useState('');
+  const [textError, setTextError] = useState<string | null>(null);
+
+  // 업로드 (충돌 확인 모달 + 진행 오버레이)
+  const [pendingUpload, setPendingUpload] = useState<{ files: File[]; conflicts: string[] } | null>(null);
+  const [uploadTasks, setUploadTasks] = useState<LocalUploadTaskItem[] | null>(null);
+  const uploadInputRef = useRef<HTMLInputElement | null>(null);
+
+  // 미리보기 모달 (Blob URL 생성 · 해제)
+  const [preview, setPreview] = useState<LocalPreviewState | null>(null);
+  const previewUrlRef = useRef<string | null>(null);
+
+  // 동시 요청 중 마지막 요청만 반영
+  const listSeqRef = useRef(0);
+
+  // 상태 변경 → 사이드바 저장소 요약에 반영
+  useEffect(() => {
+    onStatusChange?.(status);
+  }, [status, onStatusChange]);
+  useEffect(() => {
+    return () => {
+      onStatusChange?.(null);
+    };
+  }, [onStatusChange]);
+
+  // 미리보기 Blob URL 정리
+  useEffect(() => {
+    return () => {
+      if (previewUrlRef.current) {
+        URL.revokeObjectURL(previewUrlRef.current);
+        previewUrlRef.current = null;
+      }
+    };
+  }, []);
+
+  // ---- 데이터 불러오기 ------------------------------------------------------
+
+  const loadDrive = useCallback(
+    async (opts?: { silent?: boolean }) => {
+      const seq = ++listSeqRef.current;
+      if (!opts?.silent) setLoading(true);
+      setListError(null);
+      try {
+        const [nextStatus, list] = await Promise.all([
+          fetchLocalStatus(ctx),
+          listLocal(ctx, currentPath, sortField, sortOrder),
+        ]);
+        if (seq !== listSeqRef.current) return;
+        setStatus(nextStatus);
+        setItems(list.items || []);
+      } catch (err) {
+        if (seq !== listSeqRef.current) return;
+        if (isAbortError(err)) return;
+        if (isLocalNetworkError(err)) {
+          setListError(localErrorMessage(err));
+          onConnectionLost?.();
+          return;
+        }
+        setListError(localErrorMessage(err));
+      } finally {
+        if (seq === listSeqRef.current) setLoading(false);
+      }
+    },
+    [ctx, currentPath, sortField, sortOrder, onConnectionLost]
+  );
+
+  const loadTrash = useCallback(
+    async (opts?: { silent?: boolean }) => {
+      const seq = ++listSeqRef.current;
+      if (!opts?.silent) setLoading(true);
+      setListError(null);
+      try {
+        const [nextStatus, trash] = await Promise.all([
+          fetchLocalStatus(ctx),
+          listLocalTrash(ctx),
+        ]);
+        if (seq !== listSeqRef.current) return;
+        setStatus(nextStatus);
+        setTrashItems(trash);
+      } catch (err) {
+        if (seq !== listSeqRef.current) return;
+        if (isAbortError(err)) return;
+        if (isLocalNetworkError(err)) {
+          setListError(localErrorMessage(err));
+          onConnectionLost?.();
+          return;
+        }
+        setListError(localErrorMessage(err));
+      } finally {
+        if (seq === listSeqRef.current) setLoading(false);
+      }
+    },
+    [ctx, onConnectionLost]
+  );
+
+  useEffect(() => {
+    if (mode === 'trash') void loadTrash();
+    else void loadDrive();
+  }, [mode, loadDrive, loadTrash]);
+
+  // 검색어 디바운스 (280ms) → 서버 검색
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setSearchQuery(searchInput.trim());
+    }, 280);
+    return () => window.clearTimeout(timer);
+  }, [searchInput]);
+
+  useEffect(() => {
+    if (mode !== 'drive' || !searchQuery) {
+      setSearchResults(null);
+      setSearching(false);
+      return;
+    }
+    let cancelled = false;
+    setSearching(true);
+    searchLocal(ctx, searchQuery, 50)
+      .then((res) => {
+        if (!cancelled) setSearchResults(res.items || []);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        if (isLocalNetworkError(err)) {
+          onConnectionLost?.();
+          return;
+        }
+        setSearchResults([]);
+        onToast(localErrorMessage(err, '검색에 실패했습니다.'), 'error');
+      })
+      .finally(() => {
+        if (!cancelled) setSearching(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [mode, searchQuery, ctx, onConnectionLost, onToast]);
+
+  // ---- 파생 값 -------------------------------------------------------------
+
+  const rootLabel = status?.root_label || PLACEHOLDER_ROOT_LABEL;
+  const isInSubfolder = mode === 'drive' && currentPath !== '';
+  const isSearchActive = mode === 'drive' && Boolean(searchQuery);
+  const displayItems = isSearchActive ? searchResults ?? [] : items;
+  const parentPath = useMemo(() => {
+    if (!currentPath) return '';
+    const idx = currentPath.lastIndexOf('/');
+    return idx >= 0 ? currentPath.slice(0, idx) : '';
+  }, [currentPath]);
+
+  const crumbs = useMemo(() => {
+    const parts = currentPath.split('/').filter(Boolean);
+    let acc = '';
+    return parts.map((part) => {
+      acc = acc ? `${acc}/${part}` : part;
+      return { name: part, path: acc };
+    });
+  }, [currentPath]);
+
+  const usage = status?.usage;
+  const usedBytes = usage?.used_bytes ?? 0;
+  const limitBytes = usage?.limit_bytes ?? BAM_STORAGE_LIMIT_BYTES;
+  const limitGb = usage?.limit_gb ?? Math.round(limitBytes / (1024 * 1024 * 1024));
+  const usagePercent =
+    usage?.percent ?? (limitBytes > 0 ? Math.min(100, (usedBytes / limitBytes) * 100) : 0);
+  const remainingBytes = usage?.remaining_bytes ?? Math.max(0, limitBytes - usedBytes);
+  const diskFreeText = status?.disk
+    ? `${status.drive || 'D:'} 여유 공간 ${formatBytes(status.disk.free_bytes)} / ${formatBytes(status.disk.total_bytes)}`
+    : null;
+
+  // ----- 텍스트 파일 이름 규칙 (FileExplorer와 동일)
+  const textFileBaseName = textFileName.trim().replace(/[. ]+$/g, '');
+  const textFinalName = textFileBaseName
+    ? TEXT_FILE_EXTENSION_RE.test(textFileBaseName)
+      ? textFileBaseName
+      : `${textFileBaseName}.txt`
+    : '';
+  const textByteLength = useMemo(
+    () => new TextEncoder().encode(textContent).length,
+    [textContent]
+  );
+
+  const targetFolderLabel = currentPath ? folderLabelOfPath(currentPath) : '전체 폴더';
+
+  // ---- 동작 ----------------------------------------------------------------
+
+  const handleConnectionIfNeeded = (err: unknown) => {
+    if (isLocalNetworkError(err)) onConnectionLost?.();
+  };
+
+  const enterFolder = (path: string) => {
+    setSearchInput('');
+    setSearchQuery('');
+    setSearchResults(null);
+    setCurrentPath(path);
+  };
+
+  const handleRescan = async () => {
+    if (rescanning) return;
+    setRescanning(true);
+    try {
+      const result = await rescanLocal(ctx);
+      onToast(
+        `D:\\ 재스캔 완료 · 파일 ${result.files}개 · 폴더 ${result.folders}개 (추가 ${result.added}, 변경 ${result.updated}, 삭제 ${result.removed})`
+      );
+      if (mode === 'trash') await loadTrash({ silent: true });
+      else await loadDrive({ silent: true });
+    } catch (err) {
+      handleConnectionIfNeeded(err);
+      onToast(localErrorMessage(err, '재스캔에 실패했습니다.'), 'error');
+    } finally {
+      setRescanning(false);
+    }
+  };
+
+  const handleCreateFolder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const name = newFolderName.trim();
+    if (!name) return;
+    setModalBusy(true);
+    setModalError(null);
+    try {
+      await createLocalFolder(ctx, currentPath, name);
+      setNewFolderOpen(false);
+      setNewFolderName('');
+      onToast(`'${name}' 폴더를 만들었습니다.`);
+      await loadDrive({ silent: true });
+    } catch (err) {
+      handleConnectionIfNeeded(err);
+      setModalError(localErrorMessage(err, '폴더를 만들지 못했습니다.'));
+    } finally {
+      setModalBusy(false);
+    }
+  };
+
+  const handleRename = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!renameItem) return;
+    const name = renameName.trim();
+    if (!name) return;
+    if (name === renameItem.name) {
+      setRenameItem(null);
+      return;
+    }
+    setModalBusy(true);
+    setModalError(null);
+    try {
+      await renameLocal(ctx, renameItem.path, name);
+      onToast(`이름을 '${name}'(으)로 바꿨습니다.`);
+      setRenameItem(null);
+      await loadDrive({ silent: true });
+    } catch (err) {
+      handleConnectionIfNeeded(err);
+      setModalError(localErrorMessage(err, '이름을 바꾸지 못했습니다.'));
+    } finally {
+      setModalBusy(false);
+    }
+  };
+
+  const handleMoved = async (destPath: string) => {
+    const count = moveTargets?.length ?? 0;
+    setMoveTargets(null);
+    onToast(`${count}개 항목을 '${folderLabelOfPath(destPath)}'(으)로 옮겼습니다.`);
+    await loadDrive({ silent: true });
+  };
+
+  const handleTrashItem = async (item: LocalItem) => {
+    if (busyPath) return;
+    setBusyPath(item.path);
+    try {
+      await trashLocal(ctx, [item.path]);
+      onToast(`'${item.name}'을(를) 휴지통으로 보냈습니다.`);
+      await loadDrive({ silent: true });
+    } catch (err) {
+      handleConnectionIfNeeded(err);
+      onToast(localErrorMessage(err, '휴지통으로 보내지 못했습니다.'), 'error');
+    } finally {
+      setBusyPath(null);
+    }
+  };
+
+  const handleRestore = async (item: LocalTrashItem) => {
+    if (busyPath) return;
+    setBusyPath(item.id);
+    try {
+      await restoreLocal(ctx, [item.id]);
+      onToast(`'${item.name}'을(를) 원래 위치로 복원했습니다.`);
+      await loadTrash({ silent: true });
+    } catch (err) {
+      handleConnectionIfNeeded(err);
+      onToast(localErrorMessage(err, '복원하지 못했습니다.'), 'error');
+    } finally {
+      setBusyPath(null);
+    }
+  };
+
+  const handlePermanentDelete = async () => {
+    if (!deleteTrashTarget) return;
+    setModalBusy(true);
+    setModalError(null);
+    try {
+      const result = await deleteLocalTrash(ctx, [deleteTrashTarget.id]);
+      onToast(`'${deleteTrashTarget.name}'을(를) 영구 삭제했습니다. (${formatBytes(result.freed_bytes)} 확보)`);
+      setDeleteTrashTarget(null);
+      await loadTrash({ silent: true });
+    } catch (err) {
+      handleConnectionIfNeeded(err);
+      setModalError(localErrorMessage(err, '영구 삭제하지 못했습니다.'));
+    } finally {
+      setModalBusy(false);
+    }
+  };
+
+  // ----- 업로드
+  const runUpload = async (files: File[], overwrite: boolean) => {
+    if (files.length === 0) return;
+    const stamp = Date.now();
+    const tasks: LocalUploadTaskItem[] = files.map((file, idx) => ({
+      id: `loc_up_${stamp}_${idx}`,
+      name: file.name,
+      size: file.size,
+      status: 'pending',
+      progress: 0,
+    }));
+    setUploadTasks(tasks);
+    let okCount = 0;
+    let failCount = 0;
+    let networkLost = false;
+
+    for (let i = 0; i < files.length; i += 1) {
+      const file = files[i];
+      const taskId = tasks[i].id;
+      setUploadTasks((prev) =>
+        prev ? prev.map((t) => (t.id === taskId ? { ...t, status: 'uploading', progress: 1 } : t)) : prev
+      );
+      try {
+        await uploadLocalFile(ctx, currentPath, file, overwrite, (percent) => {
+          setUploadTasks((prev) =>
+            prev
+              ? prev.map((t) =>
+                  t.id === taskId
+                    ? { ...t, status: 'uploading', progress: Math.max(1, Math.min(99, percent)) }
+                    : t
+                )
+              : prev
+          );
+        });
+        okCount += 1;
+        setUploadTasks((prev) =>
+          prev ? prev.map((t) => (t.id === taskId ? { ...t, status: 'done', progress: 100 } : t)) : prev
+        );
+      } catch (err) {
+        failCount += 1;
+        const msg = localErrorMessage(err, '업로드 실패');
+        setUploadTasks((prev) =>
+          prev
+            ? prev.map((t) =>
+                t.id === taskId ? { ...t, status: 'error', progress: 100, error: msg } : t
+              )
+            : prev
+        );
+        if (isLocalNetworkError(err)) {
+          networkLost = true;
+          onConnectionLost?.();
+          break;
+        }
+      }
+    }
+
+    if (networkLost) {
+      onToast('업로드 중 내 PC 서버 연결이 끊겼습니다.', 'error');
+    } else if (okCount > 0 && failCount === 0) {
+      onToast(`내 PC에 ${okCount}개 파일을 올렸습니다.`);
+    } else if (okCount > 0 && failCount > 0) {
+      onToast(`${okCount}개 올림 · ${failCount}개 실패 — 실패한 파일을 확인해 주세요.`, 'error');
+    } else if (failCount > 0) {
+      onToast('업로드에 실패했습니다. 다시 시도해 주세요.', 'error');
+    }
+    if (!networkLost) await loadDrive({ silent: true });
+  };
+
+  const handleUploadInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (files.length === 0) return;
+    const existingNames = new Set(
+      items.filter((i) => i.kind === 'file').map((i) => i.name.toLowerCase())
+    );
+    const conflicts = files.filter((f) => existingNames.has(f.name.toLowerCase())).map((f) => f.name);
+    if (conflicts.length > 0) {
+      setPendingUpload({ files, conflicts });
+      return;
+    }
+    void runUpload(files, false);
+  };
+
+  // ----- 텍스트 작성
+  const openTextModal = () => {
+    setTextFileName('');
+    setTextContent('');
+    setTextError(null);
+    setTextModalOpen(true);
+  };
+
+  const submitTextFile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!textFinalName || textContent.trim().length === 0) return;
+    if (INVALID_FILENAME_CHARS_RE.test(textFinalName)) {
+      setTextError('파일 이름에 \\ / : * ? " < > | 문자는 쓸 수 없습니다.');
+      return;
+    }
+    setModalBusy(true);
+    setTextError(null);
+    try {
+      const file = new File([textContent], textFinalName, {
+        type: 'text/plain;charset=utf-8',
+      });
+      await uploadLocalFile(ctx, currentPath, file, false);
+      setTextModalOpen(false);
+      onToast(`'${textFinalName}' 파일을 내 PC에 저장했습니다.`);
+      await loadDrive({ silent: true });
+    } catch (err) {
+      handleConnectionIfNeeded(err);
+      setTextError(localErrorMessage(err, '텍스트 파일을 저장하지 못했습니다.'));
+    } finally {
+      setModalBusy(false);
+    }
+  };
+
+  // ----- 다운로드 · 미리보기
+  const handleDownload = async (item: LocalItem) => {
+    if (item.kind !== 'file') return;
+    setBusyPath(item.path);
+    try {
+      const { blob } = await downloadLocalFile(ctx, item.path, { inline: false });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = item.name;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.setTimeout(() => URL.revokeObjectURL(url), 15000);
+    } catch (err) {
+      if (isAbortError(err)) return;
+      handleConnectionIfNeeded(err);
+      onToast(localErrorMessage(err, '다운로드에 실패했습니다.'), 'error');
+    } finally {
+      setBusyPath(null);
+    }
+  };
+
+  const closePreview = () => {
+    if (previewUrlRef.current) {
+      URL.revokeObjectURL(previewUrlRef.current);
+      previewUrlRef.current = null;
+    }
+    setPreview(null);
+  };
+
+  const openPreview = async (item: LocalItem) => {
+    const kind = previewKindOf(item);
+    if (!kind) return;
+    if (previewUrlRef.current) {
+      URL.revokeObjectURL(previewUrlRef.current);
+      previewUrlRef.current = null;
+    }
+    setPreview({ item, kind, loading: true, error: null, objectUrl: null, text: null });
+    try {
+      const { blob } = await downloadLocalFile(ctx, item.path, { inline: true });
+      if (kind === 'text') {
+        const raw = await blob.text();
+        const MAX_CHARS = 200_000;
+        const truncated = raw.length > MAX_CHARS;
+        setPreview({
+          item,
+          kind,
+          loading: false,
+          error: null,
+          objectUrl: null,
+          text: truncated ? raw.slice(0, MAX_CHARS) : raw,
+          truncated,
+        });
+      } else {
+        const typed =
+          kind === 'pdf'
+            ? new Blob([blob], { type: 'application/pdf' })
+            : new Blob([blob], { type: item.mime_type || blob.type || 'application/octet-stream' });
+        const url = URL.createObjectURL(typed);
+        previewUrlRef.current = url;
+        setPreview({
+          item,
+          kind,
+          loading: false,
+          error: null,
+          objectUrl: url,
+          text: null,
+        });
+      }
+    } catch (err) {
+      if (isAbortError(err)) return;
+      handleConnectionIfNeeded(err);
+      setPreview({
+        item,
+        kind,
+        loading: false,
+        error: localErrorMessage(err, '미리보기를 불러오지 못했습니다.'),
+        objectUrl: null,
+        text: null,
+      });
+    }
+  };
+
+  const handleItemClick = (item: LocalItem) => {
+    if (item.kind === 'folder') {
+      enterFolder(item.path);
+      return;
+    }
+    if (previewKindOf(item)) void openPreview(item);
+  };
+
+  const handleViewAll = () => {
+    enterFolder('');
+  };
+
+  // ----- 렌더링 도우미 -------------------------------------------------------
+
+  const renderDriveActions = (item: LocalItem) => {
+    const isBusy = busyPath === item.path;
+    const canPreview = item.kind === 'file' && Boolean(previewKindOf(item));
+    return (
+      <div className="inline-flex items-center gap-0.5 sm:gap-1 justify-end align-middle">
+        {canPreview && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              void openPreview(item);
+            }}
+            title="미리보기"
+            aria-label={`${item.name} 미리보기`}
+            className="inline-flex p-1 sm:p-1.5 text-slate-400 hover:text-violet-700 rounded-md transition-colors"
+          >
+            <Eye className="w-3.5 h-3.5" />
+          </button>
+        )}
+        {item.kind === 'file' && (
+          <button
+            type="button"
+            disabled={isBusy}
+            onClick={(e) => {
+              e.stopPropagation();
+              void handleDownload(item);
+            }}
+            title="다운로드"
+            aria-label={`${item.name} 다운로드`}
+            className="inline-flex p-1 sm:p-1.5 text-slate-400 hover:text-slate-900 disabled:opacity-50 rounded-md transition-colors"
+          >
+            {isBusy ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Download className="w-3.5 h-3.5" />
+            )}
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            setRenameItem(item);
+            setRenameName(item.name);
+            setModalError(null);
+          }}
+          title="이름 변경"
+          aria-label={`${item.name} 이름 변경`}
+          className="inline-flex p-1 sm:p-1.5 text-slate-400 hover:text-slate-900 rounded-md transition-colors"
+        >
+          <Pencil className="w-3.5 h-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            setMoveTargets([item]);
+          }}
+          title="다른 폴더로 이동"
+          aria-label={`${item.name} 이동`}
+          className="inline-flex p-1 sm:p-1.5 text-slate-400 hover:text-slate-900 rounded-md transition-colors"
+        >
+          <FolderInput className="w-3.5 h-3.5" />
+        </button>
+        <button
+          type="button"
+          disabled={isBusy}
+          onClick={(e) => {
+            e.stopPropagation();
+            void handleTrashItem(item);
+          }}
+          title="휴지통으로 이동"
+          aria-label={`${item.name} 휴지통으로 이동`}
+          className="inline-flex p-1 sm:p-1.5 text-slate-400 hover:text-red-600 disabled:opacity-50 rounded-md transition-colors"
+        >
+          {isBusy ? (
+            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+          ) : (
+            <Trash2 className="w-3.5 h-3.5" />
+          )}
+        </button>
+      </div>
+    );
+  };
+
+  const renderTrashActions = (item: LocalTrashItem) => {
+    const isBusy = busyPath === item.id;
+    const unavailable = item.available === false;
+    return (
+      <div className="inline-flex items-center gap-0.5 sm:gap-1 justify-end align-middle">
+        <button
+          type="button"
+          disabled={isBusy || unavailable}
+          onClick={(e) => {
+            e.stopPropagation();
+            void handleRestore(item);
+          }}
+          title={unavailable ? '원본 파일이 없어 복원할 수 없습니다' : '원래 위치로 복원'}
+          aria-label={`${item.name} 복원`}
+          className="inline-flex items-center gap-1 p-1 sm:p-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-40 rounded-md transition-colors"
+        >
+          {isBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RotateCcw className="w-3.5 h-3.5" />}
+          <span className="hidden sm:inline">복원</span>
+        </button>
+        <button
+          type="button"
+          disabled={isBusy}
+          onClick={(e) => {
+            e.stopPropagation();
+            setDeleteTrashTarget(item);
+            setModalError(null);
+          }}
+          title="영구 삭제"
+          aria-label={`${item.name} 영구 삭제`}
+          className="inline-flex items-center gap-1 p-1 sm:p-1.5 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-40 rounded-md transition-colors"
+        >
+          <Trash2 className="w-3.5 h-3.5" />
+          <span className="hidden sm:inline">영구 삭제</span>
+        </button>
+      </div>
+    );
+  };
+
+  const renderDriveList = () => (
+    <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+      {isInSubfolder && !isSearchActive && (
+        <button
+          type="button"
+          onClick={() => enterFolder(parentPath)}
+          className="w-full flex items-center gap-2.5 px-4 py-3 bg-slate-50/70 hover:bg-violet-50/60 border-b border-slate-200 text-left transition-colors"
+        >
+          <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-violet-100 text-violet-700 shrink-0">
+            <ArrowLeft className="w-5 h-5" />
+          </span>
+          <span className="text-sm font-semibold text-slate-800">뒤로 가기</span>
+          <span className="text-xs font-medium text-slate-500 truncate">
+            {parentPath ? `${folderLabelOfPath(parentPath)}(으)로` : '전체 폴더로'}
+          </span>
+        </button>
+      )}
+      <table className="w-full table-fixed text-left border-collapse">
+        <thead>
+          <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
+            <th className="py-2.5 pl-4 pr-2 min-w-0">
+              <button
+                type="button"
+                onClick={() => {
+                  if (sortField === 'name') setSortOrder((o) => (o === 'asc' ? 'desc' : 'asc'));
+                  else {
+                    setSortField('name');
+                    setSortOrder('asc');
+                  }
+                }}
+                className="inline-flex items-center gap-1 hover:text-slate-900"
+              >
+                이름
+                <ArrowUpDown className="w-3 h-3" />
+              </button>
+            </th>
+            <th className="py-2.5 px-2 sm:px-3 text-right w-20 sm:w-24 hidden sm:table-cell">
+              <button
+                type="button"
+                onClick={() => {
+                  if (sortField === 'size') setSortOrder((o) => (o === 'asc' ? 'desc' : 'asc'));
+                  else {
+                    setSortField('size');
+                    setSortOrder('desc');
+                  }
+                }}
+                className="inline-flex items-center gap-1 hover:text-slate-900"
+              >
+                크기
+                <ArrowUpDown className="w-3 h-3" />
+              </button>
+            </th>
+            <th className="py-2.5 px-3 text-right hidden lg:table-cell w-32">
+              <button
+                type="button"
+                onClick={() => {
+                  if (sortField === 'modified') setSortOrder((o) => (o === 'asc' ? 'desc' : 'asc'));
+                  else {
+                    setSortField('modified');
+                    setSortOrder('desc');
+                  }
+                }}
+                className="inline-flex items-center gap-1 hover:text-slate-900"
+              >
+                수정일
+                <ArrowUpDown className="w-3 h-3" />
+              </button>
+            </th>
+            <th className="py-2.5 pl-1 pr-2 sm:pr-3 text-right w-[7.5rem] sm:w-44">작업</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100 text-sm">
+          {displayItems.map((item) => {
+            const isFolder = item.kind === 'folder';
+            const sizeLabel = isFolder
+              ? typeof item.child_count === 'number'
+                ? `${item.child_count}개 항목`
+                : '폴더'
+              : formatBytes(item.size);
+            const shortDate = formatLocalShortDate(item.modified_at);
+            const parentLabel = isSearchActive
+              ? item.parent
+                ? folderLabelOfPath(item.parent)
+                : '전체 폴더'
+              : null;
+            return (
+              <tr
+                key={item.path}
+                onClick={() => handleItemClick(item)}
+                className="hover:bg-slate-50 transition-colors cursor-pointer"
+              >
+                <td className="py-2.5 pl-4 pr-2 min-w-0">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="shrink-0 inline-flex">
+                      <LocalItemIcon item={item} className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-medium text-slate-900 truncate" title={item.name}>
+                        {item.name}
+                      </p>
+                      <p className="sm:hidden text-[11px] font-mono tabular-nums text-slate-500 truncate">
+                        {sizeLabel}
+                        {shortDate ? ` · ${shortDate}` : ''}
+                        {parentLabel ? ` · ${parentLabel}` : ''}
+                      </p>
+                      {parentLabel && (
+                        <p className="hidden sm:block text-[11px] text-slate-400 truncate">
+                          {parentLabel} 폴더
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                </td>
+                <td className="py-2.5 px-2 sm:px-3 text-[11px] sm:text-xs font-mono tabular-nums text-slate-600 text-right whitespace-nowrap hidden sm:table-cell">
+                  {isFolder ? (
+                    <span className="text-slate-500">{sizeLabel}</span>
+                  ) : (
+                    formatBytes(item.size)
+                  )}
+                </td>
+                <td className="py-2.5 px-3 text-xs font-mono tabular-nums text-slate-500 text-right hidden lg:table-cell whitespace-nowrap">
+                  {formatLocalDateTime(item.modified_at)}
+                </td>
+                <td
+                  className="py-2 sm:py-2.5 pl-0.5 pr-1 sm:pl-1 sm:pr-3 text-right whitespace-nowrap"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  {renderDriveActions(item)}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+
+  const renderDriveGrid = () => (
+    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+      {displayItems.map((item) => {
+        const isFolder = item.kind === 'folder';
+        const canPreview = !isFolder && Boolean(previewKindOf(item));
+        return (
+          <div
+            key={item.path}
+            onClick={() => handleItemClick(item)}
+            className="bg-white border border-slate-200 hover:border-violet-300 rounded-xl p-3 flex flex-col gap-2 cursor-pointer transition-colors"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <span className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-violet-50 border border-violet-100 shrink-0">
+                <LocalItemIcon item={item} className="w-5 h-5" />
+              </span>
+              {canPreview && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void openPreview(item);
+                  }}
+                  title="미리보기"
+                  aria-label={`${item.name} 미리보기`}
+                  className="p-1 text-slate-400 hover:text-violet-700 rounded-md"
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-slate-900 truncate" title={item.name}>
+                {item.name}
+              </p>
+              <p className="text-[11px] font-mono tabular-nums text-slate-500 truncate mt-0.5">
+                {isFolder
+                  ? `${typeof item.child_count === 'number' ? `${item.child_count}개 항목 · ` : ''}폴더`
+                  : formatBytes(item.size)}
+                {item.modified_at ? ` · ${formatLocalShortDate(item.modified_at)}` : ''}
+              </p>
+              {isSearchActive && (
+                <p className="text-[11px] text-slate-400 truncate">
+                  {item.parent ? folderLabelOfPath(item.parent) : '전체 폴더'} 폴더
+                </p>
+              )}
+            </div>
+            <div
+              className="mt-auto pt-2 border-t border-slate-100 flex items-center justify-end"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {renderDriveActions(item)}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+
+  const renderTrashList = () => (
+    <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+      <table className="w-full table-fixed text-left border-collapse">
+        <thead>
+          <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
+            <th className="py-2.5 pl-4 pr-2 min-w-0">이름 / 원래 위치</th>
+            <th className="py-2.5 px-2 sm:px-3 text-right w-20 sm:w-24 hidden sm:table-cell">크기</th>
+            <th className="py-2.5 px-3 text-right hidden lg:table-cell w-32">삭제한 때</th>
+            <th className="py-2.5 pl-1 pr-2 sm:pr-3 text-right w-[7.25rem] sm:w-44">작업</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100 text-sm">
+          {trashItems.map((item) => {
+            const sizeLabel = formatBytes(item.size);
+            const shortDate = formatLocalShortDate(item.deleted_at);
+            return (
+              <tr key={item.id} className="hover:bg-slate-50 transition-colors">
+                <td className="py-2.5 pl-4 pr-2 min-w-0">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="shrink-0 inline-flex">
+                      <LocalItemIcon
+                        item={{ kind: item.kind, name: item.name, mime_type: '' }}
+                        className="w-4 h-4"
+                      />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-medium text-slate-900 truncate" title={item.name}>
+                        {item.name}
+                      </p>
+                      <p className="text-[11px] text-slate-500 truncate">
+                        <span className="font-mono">{item.original_path}</span>
+                      </p>
+                      <p className="sm:hidden text-[11px] font-mono tabular-nums text-slate-500 truncate">
+                        {sizeLabel}
+                        {shortDate ? ` · ${shortDate}` : ''}
+                      </p>
+                      {item.available === false && (
+                        <p className="text-[11px] text-amber-700">원본 파일이 없어 복원할 수 없습니다</p>
+                      )}
+                    </div>
+                  </div>
+                </td>
+                <td className="py-2.5 px-2 sm:px-3 text-[11px] sm:text-xs font-mono tabular-nums text-slate-600 text-right whitespace-nowrap hidden sm:table-cell">
+                  {sizeLabel}
+                </td>
+                <td className="py-2.5 px-3 text-xs font-mono tabular-nums text-slate-500 text-right hidden lg:table-cell whitespace-nowrap">
+                  {formatLocalDateTime(item.deleted_at)}
+                </td>
+                <td className="py-2 sm:py-2.5 pl-0.5 pr-1 sm:pl-1 sm:pr-3 text-right whitespace-nowrap">
+                  {renderTrashActions(item)}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+
+  const renderTrashGrid = () => (
+    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+      {trashItems.map((item) => (
+        <div
+          key={item.id}
+          className="bg-white border border-slate-200 rounded-xl p-3 flex flex-col gap-2"
+        >
+          <span className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-violet-50 border border-violet-100 shrink-0">
+            <LocalItemIcon item={{ kind: item.kind, name: item.name, mime_type: '' }} className="w-5 h-5" />
+          </span>
+          <div className="min-w-0">
+            <p className="text-sm font-medium text-slate-900 truncate" title={item.name}>
+              {item.name}
+            </p>
+            <p className="text-[11px] font-mono tabular-nums text-slate-500 truncate mt-0.5">
+              {formatBytes(item.size)}
+              {item.deleted_at ? ` · ${formatLocalShortDate(item.deleted_at)}` : ''}
+            </p>
+            <p className="text-[11px] text-slate-400 truncate" title={item.original_path}>
+              {item.original_path}
+            </p>
+          </div>
+          <div className="mt-auto pt-2 border-t border-slate-100 flex items-center justify-end">
+            {renderTrashActions(item)}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+
+  const emptyState = isSearchActive ? (
+    <div className="bg-white border border-slate-200 rounded-xl py-16 px-6 text-center">
+      <Search className="w-10 h-10 text-slate-300 mx-auto mb-3" />
+      <h3 className="text-sm font-semibold text-slate-900">
+        {searching ? '검색 중...' : '검색 결과가 없습니다'}
+      </h3>
+      <p className="text-xs text-slate-500 mt-1.5">
+        다른 검색어를 입력하거나 검색창을 비워 폴더 목록으로 돌아가세요.
+      </p>
+    </div>
+  ) : mode === 'trash' ? (
+    <div className="bg-white border border-slate-200 rounded-xl py-16 px-6 text-center">
+      <Trash2 className="w-10 h-10 text-slate-300 mx-auto mb-3" />
+      <h3 className="text-sm font-semibold text-slate-900">휴지통이 비어 있습니다</h3>
+      <p className="text-xs text-slate-500 mt-1.5">
+        내 PC 파일을 휴지통으로 보내면 여기에 모입니다.
+      </p>
+    </div>
+  ) : (
+    <div className="bg-white border border-slate-200 rounded-xl py-16 px-6 text-center">
+      <Folder className="w-10 h-10 text-slate-300 mx-auto mb-3" />
+      <h3 className="text-sm font-semibold text-slate-900">이 폴더에 아직 파일이 없습니다</h3>
+      <p className="text-xs text-slate-500 mt-1.5">
+        파일을 이 화면으로 드래그하거나 상단 업로드 버튼을 눌러 내 PC에 저장하세요.
+      </p>
+      <div className="mt-5 flex items-center justify-center gap-2">
+        <button
+          type="button"
+          onClick={() => uploadInputRef.current?.click()}
+          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-violet-600 hover:bg-violet-700 rounded-lg transition-colors"
+        >
+          <Upload className="w-3.5 h-3.5" />
+          첫 파일 업로드
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setModalError(null);
+            setNewFolderName('');
+            setNewFolderOpen(true);
+          }}
+          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors"
+        >
+          <FolderPlus className="w-3.5 h-3.5" />
+          폴더 만들기
+        </button>
+      </div>
+    </div>
+  );
+
+  const uploadsRunning = Boolean(
+    uploadTasks &&
+      uploadTasks.some((t) => t.status === 'pending' || t.status === 'uploading')
+  );
+
+  return (
+    <div
+      className="flex-1 flex flex-col min-w-0 relative bg-[#faf8ff]"
+      onDragOver={(e) => {
+        if (mode === 'drive' && e.dataTransfer?.types?.includes('Files')) e.preventDefault();
+      }}
+      onDrop={(e) => {
+        if (mode !== 'drive') return;
+        const dropped = Array.from(e.dataTransfer?.files || []);
+        if (dropped.length === 0) return;
+        e.preventDefault();
+        const existingNames = new Set(
+          items.filter((i) => i.kind === 'file').map((i) => i.name.toLowerCase())
+        );
+        const conflicts = dropped
+          .filter((f) => existingNames.has(f.name.toLowerCase()))
+          .map((f) => f.name);
+        if (conflicts.length > 0) {
+          setPendingUpload({ files: dropped, conflicts });
+          return;
+        }
+        void runUpload(dropped, false);
+      }}
+    >
+      {/* 숨긴 파일 입력 (다중 파일 업로드) */}
+      <input
+        ref={uploadInputRef}
+        type="file"
+        multiple
+        className="hidden"
+        onChange={handleUploadInputChange}
+        aria-label="내 PC에 올릴 파일 선택"
+      />
+
+      {/* 상단 헤더: 브레드크럼 + 생성/업로드 버튼 */}
+      <div className="px-4 sm:px-6 py-3 sm:py-4 bg-white border-b border-violet-100 flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2 sm:gap-4 shrink-0">
+        {mode === 'drive' ? (
+          <>
+            <div className="flex items-center gap-1.5 min-w-0 text-sm">
+              <button
+                type="button"
+                onClick={handleViewAll}
+                className={`font-semibold whitespace-nowrap rounded px-1 -mx-1 inline-flex items-center gap-1.5 ${
+                  currentPath !== '' ? 'text-slate-500 hover:text-slate-900' : 'text-slate-900'
+                }`}
+              >
+                <Laptop className="w-4 h-4 text-violet-600 shrink-0" />
+                {rootLabel}
+              </button>
+              {crumbs.map((crumb, idx) => (
+                <span key={crumb.path} className="inline-flex items-center gap-1.5 min-w-0">
+                  <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                  <button
+                    type="button"
+                    onClick={() => enterFolder(crumb.path)}
+                    className={`truncate max-w-[150px] rounded px-1 -mx-1 ${
+                      idx === crumbs.length - 1
+                        ? 'font-semibold text-slate-900'
+                        : 'text-slate-500 hover:text-slate-900'
+                    }`}
+                  >
+                    {crumb.name}
+                  </button>
+                </span>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-2 sm:flex sm:flex-nowrap sm:items-center sm:justify-end sm:gap-2 sm:shrink-0 gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setModalError(null);
+                  setNewFolderName('');
+                  setNewFolderOpen(true);
+                }}
+                className="inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 sm:py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap min-w-0"
+              >
+                <FolderPlus className="w-3.5 h-3.5 shrink-0" />
+                새 폴더
+              </button>
+              <button
+                type="button"
+                onClick={() => uploadInputRef.current?.click()}
+                className="inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3.5 py-1.5 sm:py-2 text-xs font-medium text-white bg-violet-600 hover:bg-violet-700 rounded-lg transition-colors whitespace-nowrap min-w-0"
+              >
+                <Upload className="w-3.5 h-3.5 shrink-0" />
+                파일 업로드
+              </button>
+              <button
+                type="button"
+                onClick={openTextModal}
+                aria-label="텍스트 파일 작성"
+                className="col-span-2 sm:col-span-1 inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 sm:py-2 text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-lg transition-colors whitespace-nowrap min-w-0"
+              >
+                <FileText className="w-3.5 h-3.5 shrink-0" />
+                텍스트 작성
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="flex items-center gap-1.5 min-w-0 text-sm">
+              <Trash2 className="w-4 h-4 text-violet-600 shrink-0" />
+              <span className="font-semibold text-slate-900 whitespace-nowrap">휴지통</span>
+              <span className="text-xs text-slate-500 truncate">
+                {status ? `${status.counts.trashed}개` : ''}
+              </span>
+            </div>
+            <p className="text-[11px] sm:text-xs text-slate-500 leading-snug">
+              휴지통 항목은 원래 위치로 복원하거나 영구 삭제할 수 있어요.
+            </p>
+          </>
+        )}
+      </div>
+
+      {/* 연결 상태 · 용량 스트립 */}
+      <div className="px-4 sm:px-6 py-2.5 bg-white border-b border-violet-100 space-y-2 shrink-0">
+        <div className="flex items-center gap-2 min-w-0 flex-wrap">
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 whitespace-nowrap">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+            내 PC 온라인
+          </span>
+          <button
+            type="button"
+            onClick={() => setServerModalOpen(true)}
+            title="내 PC 서버 주소 변경"
+            className="text-[11px] font-mono text-slate-400 hover:text-violet-700 truncate max-w-[150px] sm:max-w-none underline-offset-2 hover:underline"
+          >
+            {serverUrl}
+          </button>
+          <span className="hidden md:inline text-[11px] text-slate-400 whitespace-nowrap">
+            마지막 스캔 {formatScanTime(status?.last_scan_at)}
+          </span>
+          <span className="flex-1" />
+          <button
+            type="button"
+            onClick={() => void handleRescan()}
+            disabled={rescanning}
+            title="폴더를 다시 스캔해 외부에서 바뀐 파일까지 반영합니다"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] sm:text-xs font-semibold text-violet-800 bg-violet-50 border border-violet-200 hover:bg-violet-100 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap shrink-0"
+          >
+            {rescanning ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <RotateCw className="w-3.5 h-3.5" />
+            )}
+            {rescanning ? '재스캔 중...' : 'D:\\ 재스캔'}
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
+          <div className="flex-1 min-w-[170px]">
+            <div className="flex items-center justify-between gap-2 text-[11px] mb-1">
+              <span className="font-medium text-violet-900 flex items-center gap-1">
+                <HardDrive className="w-3 h-3 text-violet-500" />
+                밤 사용량
+              </span>
+              <span className="font-mono tabular-nums text-violet-800 whitespace-nowrap">
+                {formatBytes(usedBytes)} / {limitGb} GB
+              </span>
+            </div>
+            <div className="h-1.5 w-full rounded-full bg-violet-100 overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-all ${
+                  usagePercent >= 100
+                    ? 'bg-red-500'
+                    : usagePercent >= 80
+                      ? 'bg-amber-500'
+                      : 'bg-violet-500'
+                }`}
+                style={{ width: `${Math.max(2, Math.min(100, usagePercent))}%` }}
+              />
+            </div>
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 mt-1 text-[10px] sm:text-[11px] text-violet-700/70">
+              <span>남은 여유 {formatBytes(remainingBytes)}</span>
+              {status && (
+                <span className="tabular-nums">
+                  파일 {status.counts.files.toLocaleString()} · 폴더 {status.counts.folders.toLocaleString()} · 휴지통{' '}
+                  {status.counts.trashed.toLocaleString()}
+                </span>
+              )}
+              {diskFreeText && <span className="text-violet-400">{diskFreeText}</span>}
+            </div>
+          </div>
+        </div>
+
+        {status && !status.root_exists && (
+          <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 leading-snug">
+            <span className="font-semibold">D:\BamNAS</span> 폴더를 찾을 수 없습니다. 드라이브가 연결되어 있는지 확인한 뒤{' '}
+            <span className="font-semibold">D:\ 재스캔</span>을 눌러 주세요.
+          </p>
+        )}
+      </div>
+
+      {/* 검색 · 정렬 · 보기 전환 툴바 */}
+      {mode === 'drive' && (
+        <div className="px-4 sm:px-6 py-2.5 bg-white border-b border-violet-100 flex flex-wrap items-center gap-2 sm:gap-3 shrink-0">
+          <div className="relative flex-1 min-w-0 sm:max-w-xs">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              placeholder="D:\\BamNAS 파일 검색..."
+              aria-label="내 PC 파일 검색"
+              className="w-full pl-9 pr-8 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-violet-500 transition-colors"
+            />
+            {searchInput && (
+              <button
+                type="button"
+                onClick={() => setSearchInput('')}
+                aria-label="검색어 지우기"
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+
+          {!isSearchActive && (
+            <select
+              value={`${sortField}:${sortOrder}`}
+              onChange={(e) => {
+                const [field, order] = e.target.value.split(':') as [LocalSortField, LocalSortOrder];
+                setSortField(field);
+                setSortOrder(order);
+              }}
+              aria-label="정렬 방식"
+              className="px-2.5 py-1.5 text-[11px] sm:text-xs bg-white border border-slate-200 rounded-lg text-slate-700 focus:outline-none focus:border-violet-500"
+            >
+              <option value="name:asc">이름순 (가나다)</option>
+              <option value="modified:desc">최근 수정순</option>
+              <option value="modified:asc">오래된 수정순</option>
+              <option value="size:desc">큰 파일순</option>
+              <option value="size:asc">작은 파일순</option>
+              <option value="created:desc">최근 만든순</option>
+            </select>
+          )}
+
+          <div className="ml-auto flex items-center gap-1 p-1 bg-slate-100 rounded-lg shrink-0">
+            <button
+              type="button"
+              onClick={() => setViewMode('list')}
+              aria-label="목록 보기"
+              className={`p-1.5 rounded-md transition-colors ${
+                viewMode === 'list' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-900'
+              }`}
+            >
+              <List className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('grid')}
+              aria-label="격자 보기"
+              className={`p-1.5 rounded-md transition-colors ${
+                viewMode === 'grid' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-900'
+              }`}
+            >
+              <LayoutGrid className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          {isSearchActive && (
+            <span className="text-[11px] text-violet-500 whitespace-nowrap order-last sm:order-none w-full sm:w-auto">
+              {searching ? '검색 중...' : `'${searchQuery}' 검색 결과 ${displayItems.length}개`}
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* 메인 콘텐츠 */}
+      <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+        {listError ? (
+          <div className="bg-white border border-rose-200 rounded-xl py-12 px-6 text-center">
+            <XCircle className="w-9 h-9 text-rose-400 mx-auto mb-3" />
+            <h3 className="text-sm font-semibold text-slate-900">목록을 불러오지 못했습니다</h3>
+            <p className="text-xs text-slate-500 mt-1.5 break-words">{listError}</p>
+            <div className="mt-4 flex items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => void (mode === 'trash' ? loadTrash() : loadDrive())}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-violet-600 hover:bg-violet-700 rounded-lg"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                다시 시도
+              </button>
+              <button
+                type="button"
+                onClick={onSwitchToOneDrive}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-violet-800 bg-violet-50 border border-violet-200 hover:bg-violet-100 rounded-lg"
+              >
+                <Cloud className="w-3.5 h-3.5" />
+                OneDrive로 전환
+              </button>
+            </div>
+          </div>
+        ) : loading ? (
+          <div className="bg-white border border-slate-200 rounded-xl overflow-hidden divide-y divide-slate-100">
+            {[1, 2, 3, 4, 5].map((i) => (
+              <div key={i} className="h-12 px-4 flex items-center justify-between animate-pulse">
+                <div className="flex items-center gap-3 w-1/2">
+                  <div className="w-4 h-4 bg-slate-200 rounded" />
+                  <div className="h-3.5 bg-slate-200 rounded w-48" />
+                </div>
+                <div className="h-3 bg-slate-100 rounded w-24" />
+              </div>
+            ))}
+          </div>
+        ) : mode === 'trash' ? (
+          trashItems.length === 0 ? (
+            emptyState
+          ) : viewMode === 'list' ? (
+            renderTrashList()
+          ) : (
+            renderTrashGrid()
+          )
+        ) : displayItems.length === 0 ? (
+          emptyState
+        ) : viewMode === 'list' ? (
+          renderDriveList()
+        ) : (
+          renderDriveGrid()
+        )}
+      </div>
+
+      {/* 모달: 새 폴더 */}
+      {newFolderOpen && (
+        <div className={MODAL_OVERLAY} role="dialog" aria-modal="true" aria-label="새 폴더 만들기">
+          <div className={`${MODAL_CARD} max-w-sm`}>
+            <h3 className="text-base font-semibold text-slate-900 mb-1">새 폴더 만들기</h3>
+            <p className="text-xs text-slate-500 mb-4">
+              <span className="font-medium text-slate-700">「{targetFolderLabel}」</span> 안에 폴더를 만듭니다.
+            </p>
+            <form onSubmit={handleCreateFolder} className="space-y-4">
+              <input
+                type="text"
+                autoFocus
+                required
+                maxLength={SCHEMA_LIMITS.NODE_NAME_MAX}
+                value={newFolderName}
+                onChange={(e) => {
+                  setNewFolderName(e.target.value);
+                  if (modalError) setModalError(null);
+                }}
+                placeholder="폴더 이름 입력"
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-violet-600"
+              />
+              {modalError && <p className="text-xs text-rose-600">{modalError}</p>}
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setNewFolderOpen(false)}
+                  disabled={modalBusy}
+                  className="px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg disabled:opacity-60"
+                >
+                  취소
+                </button>
+                <button
+                  type="submit"
+                  disabled={modalBusy || !newFolderName.trim()}
+                  className="px-4 py-2 text-xs font-medium text-white bg-violet-600 hover:bg-violet-700 disabled:opacity-60 rounded-lg"
+                >
+                  {modalBusy ? '생성 중...' : '생성'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* 모달: 이름 변경 */}
+      {renameItem && (
+        <div className={MODAL_OVERLAY} role="dialog" aria-modal="true" aria-label="이름 변경">
+          <div className={`${MODAL_CARD} max-w-sm`}>
+            <h3 className="text-base font-semibold text-slate-900 mb-1">이름 변경</h3>
+            <p className="text-xs text-slate-500 mb-4 break-all">
+              현재 이름: <span className="font-medium text-slate-700">{renameItem.name}</span>
+            </p>
+            <form onSubmit={handleRename} className="space-y-4">
+              <input
+                type="text"
+                autoFocus
+                required
+                maxLength={SCHEMA_LIMITS.NODE_NAME_MAX}
+                value={renameName}
+                onChange={(e) => {
+                  setRenameName(e.target.value);
+                  if (modalError) setModalError(null);
+                }}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-violet-600"
+              />
+              {modalError && <p className="text-xs text-rose-600 break-words">{modalError}</p>}
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setRenameItem(null)}
+                  disabled={modalBusy}
+                  className="px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg disabled:opacity-60"
+                >
+                  취소
+                </button>
+                <button
+                  type="submit"
+                  disabled={modalBusy || !renameName.trim()}
+                  className="px-4 py-2 text-xs font-medium text-white bg-violet-600 hover:bg-violet-700 disabled:opacity-60 rounded-lg"
+                >
+                  {modalBusy ? '저장 중...' : '저장'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* 모달: 이동 (폴더 선택) */}
+      {moveTargets && moveTargets.length > 0 && (
+        <LocalMoveModal
+          ctx={ctx}
+          targets={moveTargets}
+          onClose={() => setMoveTargets(null)}
+          onMoved={(destPath) => void handleMoved(destPath)}
+        />
+      )}
+
+      {/* 모달: 휴지통 영구 삭제 확인 */}
+      {deleteTrashTarget && (
+        <div className={MODAL_OVERLAY} role="dialog" aria-modal="true" aria-label="영구 삭제 확인">
+          <div className={`${MODAL_CARD} max-w-sm`}>
+            <div className="flex items-center gap-2.5 mb-2">
+              <span className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-red-50 text-red-600 shrink-0">
+                <Trash2 className="w-4 h-4" />
+              </span>
+              <h3 className="text-base font-semibold text-slate-900">영구 삭제</h3>
+            </div>
+            <p className="text-xs text-slate-600 leading-relaxed break-keep">
+              <span className="font-semibold text-slate-900">'{deleteTrashTarget.name}'</span>을(를) 휴지통에서 영구
+              삭제합니다. 이 작업은 되돌릴 수 없습니다.
+            </p>
+            {modalError && <p className="mt-3 text-xs text-rose-600 break-words">{modalError}</p>}
+            <div className="flex justify-end gap-2 pt-4">
+              <button
+                type="button"
+                onClick={() => setDeleteTrashTarget(null)}
+                disabled={modalBusy}
+                className="px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg disabled:opacity-60"
+              >
+                취소
+              </button>
+              <button
+                type="button"
+                onClick={() => void handlePermanentDelete()}
+                disabled={modalBusy}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 disabled:opacity-60 rounded-lg"
+              >
+                {modalBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                영구 삭제
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 모달: 텍스트 파일 만들기 */}
+      {textModalOpen && (
+        <div className={MODAL_OVERLAY} role="dialog" aria-modal="true" aria-label="텍스트 파일 만들기">
+          <div className={`${MODAL_CARD} max-w-lg`}>
+            <h3 className="text-base font-semibold text-slate-900 mb-1">텍스트 파일 만들기</h3>
+            <p className="text-xs text-slate-500 mb-4 leading-relaxed">
+              입력한 내용을{' '}
+              <span className="font-medium text-slate-700">{textFinalName || '텍스트 파일'}</span>(으)로 만들어{' '}
+              <span className="font-medium text-slate-700">「{targetFolderLabel}」</span>에 저장합니다.
+            </p>
+            <form onSubmit={submitTextFile} className="space-y-3.5">
+              <div>
+                <label htmlFor="local-text-file-name" className="block text-xs font-medium text-slate-700 mb-1">
+                  파일 이름 <span className="text-red-500">*</span>
+                </label>
+                <input
+                  id="local-text-file-name"
+                  type="text"
+                  autoFocus
+                  maxLength={SCHEMA_LIMITS.NODE_NAME_MAX}
+                  value={textFileName}
+                  onChange={(e) => {
+                    setTextFileName(e.target.value);
+                    if (textError) setTextError(null);
+                  }}
+                  placeholder="예: 메모.txt"
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-violet-600"
+                />
+                <p className="text-[11px] text-slate-500 mt-1 truncate">
+                  {textFileName.trim() ? (
+                    <>
+                      저장 파일 이름:{' '}
+                      <span className="font-medium text-slate-700">{textFinalName || '—'}</span>
+                    </>
+                  ) : (
+                    '확장자를 쓰지 않으면 자동으로 .txt가 붙습니다. (.md · .log · .csv · .json 등은 그대로 저장)'
+                  )}
+                </p>
+              </div>
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label htmlFor="local-text-file-content" className="block text-xs font-medium text-slate-700">
+                    내용 <span className="text-red-500">*</span>
+                  </label>
+                  <span className="text-[11px] text-slate-500 tabular-nums whitespace-nowrap">
+                    {textContent.length.toLocaleString()}자 · {formatBytes(textByteLength)} (UTF-8)
+                  </span>
+                </div>
+                <textarea
+                  id="local-text-file-content"
+                  rows={10}
+                  value={textContent}
+                  onChange={(e) => {
+                    setTextContent(e.target.value);
+                    if (textError) setTextError(null);
+                  }}
+                  placeholder="여기에 내용을 입력하거나 붙여넣으세요."
+                  className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:border-violet-600 resize-y leading-relaxed"
+                />
+              </div>
+              {textError && <p className="text-xs text-rose-600 break-words">{textError}</p>}
+              {!textError && (!textFinalName || textContent.trim().length === 0) && (
+                <p className="text-[11px] text-amber-700">
+                  파일 이름과 내용을 모두 입력하면 올리기 버튼이 활성화됩니다.
+                </p>
+              )}
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setTextModalOpen(false)}
+                  disabled={modalBusy}
+                  className="px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg disabled:opacity-60"
+                >
+                  취소
+                </button>
+                <button
+                  type="submit"
+                  disabled={!textFinalName || textContent.trim().length === 0 || modalBusy}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-violet-600 hover:bg-violet-700 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg"
+                >
+                  {modalBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+                  올리기
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* 모달: 업로드 이름 충돌 확인 */}
+      {pendingUpload && (
+        <div className={MODAL_OVERLAY} role="dialog" aria-modal="true" aria-label="같은 이름 파일 덮어쓰기 확인">
+          <div className={`${MODAL_CARD} max-w-sm`}>
+            <h3 className="text-base font-semibold text-slate-900 mb-1">같은 이름의 파일이 있어요</h3>
+            <p className="text-xs text-slate-600 leading-relaxed mb-3">
+              이 폴더에 같은 이름의 파일 <span className="font-semibold text-slate-900">{pendingUpload.conflicts.length}개</span>가
+              있습니다. 덮어쓰면 기존 파일이 새 파일로 바뀝니다.
+            </p>
+            <ul className="max-h-32 overflow-y-auto bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 space-y-1 text-[11px] font-mono text-slate-700">
+              {pendingUpload.conflicts.map((name) => (
+                <li key={name} className="truncate" title={name}>
+                  {name}
+                </li>
+              ))}
+            </ul>
+            <div className="flex justify-end gap-2 pt-4">
+              <button
+                type="button"
+                onClick={() => setPendingUpload(null)}
+                className="px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg"
+              >
+                취소
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const files = pendingUpload.files;
+                  setPendingUpload(null);
+                  void runUpload(files, true);
+                }}
+                className="px-4 py-2 text-xs font-semibold text-white bg-amber-600 hover:bg-amber-700 rounded-lg"
+              >
+                덮어쓰기
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 업로드 진행 오버레이 */}
+      {uploadTasks && (
+        <div className={MODAL_OVERLAY} role="dialog" aria-modal="true" aria-label="업로드 진행 상황">
+          <div className={`${MODAL_CARD} max-w-md`}>
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <h3 className="text-base font-semibold text-slate-900 flex items-center gap-2">
+                {uploadsRunning ? (
+                  <Loader2 className="w-4 h-4 animate-spin text-violet-600" />
+                ) : (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                )}
+                내 PC로 업로드
+              </h3>
+              <span className="text-[11px] font-mono tabular-nums text-violet-700">
+                {uploadTasks.filter((t) => t.status === 'done').length} / {uploadTasks.length}
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-500 mb-3">
+              저장 위치: <span className="font-medium text-slate-700">「{targetFolderLabel}」</span>
+            </p>
+            <div className="border border-slate-200 rounded-lg divide-y divide-slate-100 max-h-64 overflow-y-auto">
+              {uploadTasks.map((task) => (
+                <div key={task.id} className="px-3 py-2.5">
+                  <div className="flex items-center gap-2 min-w-0">
+                    {task.status === 'done' ? (
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                    ) : task.status === 'error' ? (
+                      <XCircle className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                    ) : task.status === 'uploading' ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-violet-600 shrink-0" />
+                    ) : (
+                      <span className="w-3.5 h-3.5 rounded-full border border-slate-300 shrink-0" />
+                    )}
+                    <span className="text-xs font-medium text-slate-800 truncate flex-1 min-w-0" title={task.name}>
+                      {task.name}
+                    </span>
+                    <span className="text-[10px] font-mono tabular-nums text-slate-500 shrink-0">
+                      {task.status === 'done'
+                        ? '완료'
+                        : task.status === 'error'
+                          ? '실패'
+                          : task.status === 'uploading'
+                            ? `${task.progress}%`
+                            : formatBytes(task.size)}
+                    </span>
+                  </div>
+                  {task.status === 'uploading' && (
+                    <div className="mt-1.5 h-1 w-full rounded-full bg-violet-100 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-violet-500 transition-all"
+                        style={{ width: `${Math.max(2, task.progress)}%` }}
+                      />
+                    </div>
+                  )}
+                  {task.status === 'error' && task.error && (
+                    <p className="mt-1 text-[11px] text-rose-600 break-words">{task.error}</p>
+                  )}
+                </div>
+              ))}
+            </div>
+            <div className="flex justify-end pt-4">
+              <button
+                type="button"
+                onClick={() => setUploadTasks(null)}
+                disabled={uploadsRunning}
+                className="px-4 py-2 text-xs font-medium text-white bg-violet-600 hover:bg-violet-700 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg"
+              >
+                {uploadsRunning ? '업로드 중...' : '닫기'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 미리보기 모달 (이미지 · 텍스트 · PDF) */}
+      {preview && (
+        <div className={MODAL_OVERLAY} role="dialog" aria-modal="true" aria-label={`${preview.item.name} 미리보기`}>
+          <div className="w-full max-w-3xl max-h-[90vh] bg-white border border-slate-200 rounded-xl shadow-lg flex flex-col overflow-hidden">
+            <div className="px-4 sm:px-5 py-3 border-b border-violet-100 flex items-center justify-between gap-2 shrink-0">
+              <div className="min-w-0">
+                <h3 className="text-sm font-semibold text-slate-900 truncate" title={preview.item.name}>
+                  {preview.item.name}
+                </h3>
+                <p className="text-[11px] text-slate-500 truncate">
+                  {formatBytes(preview.item.size)} · {preview.item.mime_type || '파일'}
+                </p>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {preview.kind !== 'text' && !preview.loading && !preview.error && (
+                  <a
+                    href={preview.objectUrl || '#'}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-2.5 py-1.5 text-[11px] font-medium text-violet-700 bg-violet-50 border border-violet-200 hover:bg-violet-100 rounded-lg"
+                  >
+                    새 탭에서 열기
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={closePreview}
+                  aria-label="미리보기 닫기"
+                  className="p-1.5 text-slate-500 hover:text-violet-900 hover:bg-violet-50 rounded-lg"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <div className="flex-1 min-h-0 overflow-auto bg-slate-50 p-3 sm:p-4">
+              {preview.loading ? (
+                <div className="h-48 flex items-center justify-center gap-2 text-xs text-violet-700">
+                  <Loader2 className="w-4 h-4 animate-spin text-violet-500" />
+                  미리보기 불러오는 중...
+                </div>
+              ) : preview.error ? (
+                <div className="h-48 flex flex-col items-center justify-center gap-2 text-center px-4">
+                  <XCircle className="w-8 h-8 text-rose-300" />
+                  <p className="text-xs text-slate-600 break-words">{preview.error}</p>
+                </div>
+              ) : preview.kind === 'text' ? (
+                <div>
+                  <pre className="w-full whitespace-pre-wrap break-words bg-white border border-slate-200 rounded-lg p-3 sm:p-4 text-xs font-mono text-slate-800 leading-relaxed">
+                    {preview.text}
+                  </pre>
+                  {preview.truncated && (
+                    <p className="mt-2 text-[11px] text-amber-700">
+                      파일이 커서 앞부분 200,000자만 표시합니다. 전체 내용은 다운로드해서 확인해 주세요.
+                    </p>
+                  )}
+                </div>
+              ) : preview.kind === 'pdf' ? (
+                <iframe
+                  src={preview.objectUrl || ''}
+                  title={`${preview.item.name} 미리보기`}
+                  className="w-full h-[70vh] bg-white border border-slate-200 rounded-lg"
+                />
+              ) : (
+                <div className="flex items-center justify-center min-h-[240px]">
+                  <img
+                    src={preview.objectUrl || ''}
+                    alt={preview.item.name}
+                    className="max-w-full max-h-[70vh] rounded-lg border border-slate-200 bg-white object-contain"
+                  />
+                </div>
+              )}
+            </div>
+            <div className="px-4 sm:px-5 py-3 border-t border-violet-100 flex items-center justify-end gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => void handleDownload(preview.item)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-violet-600 hover:bg-violet-700 rounded-lg"
+              >
+                <Download className="w-3.5 h-3.5" />
+                다운로드
+              </button>
+              <button
+                type="button"
+                onClick={closePreview}
+                className="px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 rounded-lg"
+              >
+                닫기
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 서버 주소 설정 모달 (온라인 중 주소 변경) */}
+      {serverModalOpen && (
+        <LocalServerAddressModal
+          serverUrl={serverUrl}
+          onClose={() => setServerModalOpen(false)}
+          onSave={(url) => {
+            onChangeServerUrl(url);
+            setServerModalOpen(false);
+            onToast(`내 PC 서버 주소를 ${url}(으)로 바꿨습니다.`);
+          }}
+          onTestHealth={async (url) => {
+            const result = await checkLocalHealth(url);
+            return { online: result.online, error: result.error };
+          }}
+        />
+      )}
+    </div>
+  );
+}

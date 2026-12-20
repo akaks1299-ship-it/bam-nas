@@ -11,9 +11,11 @@ import {
 } from 'lucide-react';
 import type { NavSection, StorageEngine, Workspace } from '../types/nas';
 import type { OneDriveQuota } from '../lib/onedriveStorage';
+import type { LocalHealthState, LocalStatus, StorageMode } from '../lib/localServerApi';
 import { formatBytes } from '../lib/validation';
 import { BAM_ONEDRIVE_ROOT_FOLDER, BAM_STORAGE_LIMIT_BYTES } from '../lib/bamConfig';
 import { InstallAppButton } from './InstallAppButton';
+import { StorageModeSwitch } from './StorageModeSwitch';
 
 interface SidebarProps {
   user: User;
@@ -37,6 +39,13 @@ interface SidebarProps {
   };
   mobileOpen: boolean;
   onCloseMobile: () => void;
+  /** 저장소 모드: OneDrive(기본) | 내 PC(D:\BamNAS) */
+  storageMode?: StorageMode;
+  onChangeStorageMode?: (mode: StorageMode) => void;
+  /** 내 PC 서버 연결 상태 (배지) */
+  localHealth?: LocalHealthState;
+  /** 내 PC 서버 상태 요약 (사이드바 용량 표시용) */
+  localStatus?: LocalStatus | null;
 }
 
 // 앱 아이콘(public/icon-192.png) — 안드로이드 앱 아이콘·브라우저 탭 파비콘과 같은 이미지
@@ -55,9 +64,15 @@ export function Sidebar({
   counts,
   mobileOpen,
   onCloseMobile,
+  storageMode = 'onedrive',
+  onChangeStorageMode,
+  localHealth = 'unknown',
+  localStatus = null,
 }: SidebarProps) {
-  const engineLabel =
-    storageEngine === 'onedrive'
+  const isLocalMode = storageMode === 'local';
+  const engineLabel = isLocalMode
+    ? '💻 내 PC · D:\\BamNAS'
+    : storageEngine === 'onedrive'
       ? `Microsoft OneDrive · ${BAM_ONEDRIVE_ROOT_FOLDER}`
       : storageEngine === 'r2'
         ? 'Cloudflare R2'
@@ -65,17 +80,41 @@ export function Sidebar({
           ? 'GitHub 연동됨'
           : '빠른 저장 모드';
 
-  const driveItems: { id: NavSection; label: string; icon: typeof FolderOpen; count?: number }[] = [
-    { id: 'drive', label: '전체 파일', icon: FolderOpen, count: counts.allFiles },
-    { id: 'recent', label: '최근 파일', icon: Clock },
-    { id: 'starred', label: '중요 파일', icon: Star, count: counts.starred },
-    { id: 'shares', label: '공유 링크', icon: Link2, count: counts.shares },
-    { id: 'trash', label: '휴지통', icon: Trash2, count: counts.trash },
-  ];
+  const displayCounts = isLocalMode
+    ? {
+        allFiles: localStatus?.counts.files ?? 0,
+        starred: 0,
+        trash: localStatus?.counts.trashed ?? 0,
+        shares: 0,
+      }
+    : counts;
 
-  const adminItems: { id: NavSection; label: string; icon: typeof HardDrive }[] = [
-    { id: 'storage', label: '저장소 상태', icon: HardDrive },
-  ];
+  const driveItems: { id: NavSection; label: string; icon: typeof FolderOpen; count?: number }[] =
+    isLocalMode
+      ? [
+          { id: 'drive', label: '전체 파일', icon: FolderOpen, count: displayCounts.allFiles },
+          { id: 'trash', label: '휴지통', icon: Trash2, count: displayCounts.trash },
+        ]
+      : [
+          { id: 'drive', label: '전체 파일', icon: FolderOpen, count: displayCounts.allFiles },
+          { id: 'recent', label: '최근 파일', icon: Clock },
+          { id: 'starred', label: '중요 파일', icon: Star, count: displayCounts.starred },
+          { id: 'shares', label: '공유 링크', icon: Link2, count: displayCounts.shares },
+          { id: 'trash', label: '휴지통', icon: Trash2, count: displayCounts.trash },
+        ];
+
+  const adminItems: { id: NavSection; label: string; icon: typeof HardDrive }[] = isLocalMode
+    ? []
+    : [{ id: 'storage', label: '저장소 상태', icon: HardDrive }];
+
+  // 내 PC 모드 용량 요약
+  const localUsedBytes = localStatus?.usage.used_bytes ?? 0;
+  const localLimitBytes = localStatus?.usage.limit_bytes ?? BAM_STORAGE_LIMIT_BYTES;
+  const localLimitGb = localStatus?.usage.limit_gb ?? Math.round(localLimitBytes / (1024 * 1024 * 1024));
+  const localPercent =
+    localStatus?.usage.percent ?? (localLimitBytes > 0 ? Math.min(100, (localUsedBytes / localLimitBytes) * 100) : 0);
+  const localRemainingBytes =
+    localStatus?.usage.remaining_bytes ?? Math.max(0, localLimitBytes - localUsedBytes);
 
   const content = (
     <aside className="w-[280px] h-full bg-white border-r border-violet-100 flex flex-col select-none">
@@ -106,17 +145,28 @@ export function Sidebar({
         </div>
       </div>
 
-      {/* Personal Workspace (fixed) */}
-      <div className="p-3 border-b border-violet-100">
+      {/* Personal Workspace (fixed) + 저장소 모드 전환 */}
+      <div className="p-3 border-b border-violet-100 space-y-2">
         <div className="w-full px-3 py-2 text-left rounded-xl border border-violet-200 bg-violet-50/70">
           <p className="text-sm font-semibold text-violet-950 truncate">
             {activeWorkspace?.name || '밤'}
           </p>
           <p className="text-xs text-violet-600/80 truncate mt-0.5">
             도범님 전용
-            {activeWorkspace ? ` · ${activeWorkspace.githubConnected ? engineLabel : '빠른 저장 모드'}` : ''}
+            {isLocalMode
+              ? ` · ${engineLabel}`
+              : activeWorkspace
+                ? ` · ${activeWorkspace.githubConnected ? engineLabel : '빠른 저장 모드'}`
+                : ''}
           </p>
         </div>
+        {onChangeStorageMode && (
+          <StorageModeSwitch
+            mode={storageMode}
+            onChange={onChangeStorageMode}
+            health={localHealth}
+          />
+        )}
       </div>
 
       {/* Primary Navigation */}
@@ -157,6 +207,7 @@ export function Sidebar({
           })}
         </div>
 
+        {adminItems.length > 0 && (
         <div className="pt-4 border-t border-violet-100 space-y-0.5">
           <div className="px-3 pb-1.5 text-xs font-medium text-violet-400">저장소</div>
           {adminItems.map((item) => {
@@ -184,10 +235,54 @@ export function Sidebar({
             );
           })}
         </div>
+        )}
       </nav>
 
       {/* Real Storage Summary */}
-      {activeWorkspace && (
+      {activeWorkspace && isLocalMode && (
+        <div className="px-4 py-3.5 border-t border-violet-100 bg-violet-50/50">
+          <div className="flex items-center justify-between text-xs mb-1.5 gap-2">
+            <span className="font-medium text-violet-900 flex items-center gap-1.5 shrink-0">
+              <HardDrive className="w-3.5 h-3.5 text-violet-500" />
+              내 PC 저장소
+            </span>
+            <span className="font-mono tabular-nums text-violet-800 whitespace-nowrap">
+              {localStatus
+                ? `${formatBytes(localUsedBytes)} / ${localLimitGb} GB`
+                : localHealth === 'offline'
+                  ? '연결 안 됨'
+                  : '확인 중...'}
+            </span>
+          </div>
+          {localStatus && (
+            <div className="h-1.5 w-full rounded-full bg-violet-100 overflow-hidden mb-1.5">
+              <div
+                className={`h-full rounded-full transition-all ${
+                  localPercent >= 100
+                    ? 'bg-red-500'
+                    : localPercent >= 80
+                      ? 'bg-amber-500'
+                      : 'bg-violet-500'
+                }`}
+                style={{ width: `${Math.max(2, Math.min(100, localPercent))}%` }}
+              />
+            </div>
+          )}
+          <p className="text-[11px] text-violet-700/70 truncate">
+            {localStatus
+              ? `D:\\BamNAS · 남은 여유 ${formatBytes(localRemainingBytes)}`
+              : localHealth === 'offline'
+                ? '실행.bat을 실행한 뒤 다시 확인해 주세요'
+                : 'D:\\BamNAS 연결을 확인하고 있어요'}
+          </p>
+          {localStatus?.disk && (
+            <p className="text-[11px] text-violet-400 truncate mt-0.5">
+              D: 여유 공간 {formatBytes(localStatus.disk.free_bytes)} / {formatBytes(localStatus.disk.total_bytes)}
+            </p>
+          )}
+        </div>
+      )}
+      {activeWorkspace && !isLocalMode && (
         <div className="px-4 py-3.5 border-t border-violet-100 bg-violet-50/50">
           <div className="flex items-center justify-between text-xs mb-1.5">
             <span className="font-medium text-violet-900 flex items-center gap-1.5">

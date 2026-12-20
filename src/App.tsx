@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   collection,
@@ -90,6 +90,19 @@ import { buildFolderStats } from './lib/folderSize';
 import { isTrashExpired } from './lib/trashRetention';
 import { downloadNodesAsZip, pickOutermost, safeZipSegment, todayStamp } from './lib/zipDownload';
 import { createAbortError, isAbortError } from './lib/downloadTransfer';
+import {
+  checkLocalHealth,
+  normalizeLocalServerUrl,
+  readLocalServerUrl,
+  readStorageMode,
+  saveLocalServerUrl,
+  saveStorageMode,
+  type LocalHealthState,
+  type LocalStatus,
+  type StorageMode,
+} from './lib/localServerApi';
+import { LocalPcExplorer, LocalPcOfflineCard } from './components/LocalPcExplorer';
+import { StorageModeSwitch } from './components/StorageModeSwitch';
 
 /** 취소 가능한 짧은 대기 (여러 파일을 순서대로 저장할 때 파일 사이 간격용) */
 function waitWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
@@ -162,6 +175,15 @@ function NasWorkspaceApp() {
   // OneDrive 실제 드라이브 잔여 용량(참고 표시) — 밤 저장 상한(200GB)과 별개
   const [oneDriveQuota, setOneDriveQuota] = useState<OneDriveQuota | null>(null);
 
+  // ── 저장소 모드: ☁️ OneDrive(기본) | 💻 내 PC (D:\BamNAS 로컬 서버) ──────────
+  // 선택 모드와 내 PC 서버 주소는 localStorage에 저장해 다음 방문에도 그대로 이어집니다.
+  const [storageMode, setStorageMode] = useState<StorageMode>(() => readStorageMode());
+  const [localServerUrl, setLocalServerUrl] = useState<string>(() => readLocalServerUrl());
+  const [localHealth, setLocalHealth] = useState<LocalHealthState>('unknown');
+  const [localHealthMessage, setLocalHealthMessage] = useState<string | null>(null);
+  const [localStatus, setLocalStatus] = useState<LocalStatus | null>(null);
+  const localHealthSeqRef = useRef(0);
+
   // Incoming URL share link (?ws=...&share=...)
   const [incomingShare, setIncomingShare] = useState<ShareLink | null>(null);
 
@@ -233,6 +255,68 @@ function NasWorkspaceApp() {
 
   const uid = user?.uid;
   const allowedUser = isAllowedBamAccount(user);
+
+  // 내 PC 로컬 서버 요청용 Firebase ID 토큰 발급 함수 (401 이면 forceRefresh=true로 재발급)
+  const getFirebaseIdToken = useCallback(
+    async (forceRefresh?: boolean) => {
+      if (!user) throw new Error('로그인이 필요합니다.');
+      return user.getIdToken(forceRefresh);
+    },
+    [user]
+  );
+
+  // 내 PC 서버 상태 확인 — 앱 시작(내 PC 모드)·모드 전환·주소 변경·수동 ‘다시 확인’ 때만 1회 호출합니다.
+  // (과도한 폴링 없음: 주기적으로 두드리지 않습니다.)
+  const runLocalHealthCheck = useCallback(
+    async (targetUrl?: string) => {
+      const url = normalizeLocalServerUrl(targetUrl ?? localServerUrl);
+      const seq = ++localHealthSeqRef.current;
+      setLocalHealth('checking');
+      setLocalHealthMessage(null);
+      const result = await checkLocalHealth(url);
+      if (seq !== localHealthSeqRef.current) return;
+      if (result.online) {
+        setLocalHealth('online');
+        setLocalHealthMessage(null);
+      } else {
+        setLocalHealth('offline');
+        setLocalHealthMessage(result.error ?? null);
+        setLocalStatus(null);
+      }
+    },
+    [localServerUrl]
+  );
+
+  useEffect(() => {
+    if (!authReady || !user || !allowedUser || storageMode !== 'local') return;
+    void runLocalHealthCheck();
+  }, [authReady, user, allowedUser, storageMode, runLocalHealthCheck]);
+
+  /** 저장소 모드 전환 (☁️ OneDrive ↔ 💻 내 PC) */
+  const handleChangeStorageMode = (next: StorageMode) => {
+    if (next === storageMode) return;
+    saveStorageMode(next);
+    setStorageMode(next);
+    setSelectedNodeId(null);
+    setDrawerMoveTargets(null);
+    if (activeNav !== 'drive' && activeNav !== 'trash') setActiveNav('drive');
+    if (next === 'onedrive') {
+      setLocalHealth('unknown');
+      setLocalHealthMessage(null);
+      setLocalStatus(null);
+    }
+  };
+
+  /** 내 PC 서버 주소 저장 (바뀌면 주소 변경을 감지한 효과가 health를 다시 확인) */
+  const handleChangeServerUrl = (raw: string) => {
+    const normalized = saveLocalServerUrl(raw);
+    if (normalized === localServerUrl) {
+      if (storageMode === 'local') void runLocalHealthCheck(normalized);
+      return;
+    }
+    setLocalServerUrl(normalized);
+    setLocalStatus(null);
+  };
 
   // Check URL share params once signed in
   useEffect(() => {
@@ -1199,6 +1283,10 @@ function NasWorkspaceApp() {
         storageUsage={storageUsage}
         mobileOpen={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}
+        storageMode={storageMode}
+        onChangeStorageMode={handleChangeStorageMode}
+        localHealth={localHealth}
+        localStatus={localStatus}
       />
 
       <div className="flex-1 flex flex-col min-w-0 h-screen overflow-hidden">
@@ -1224,9 +1312,48 @@ function NasWorkspaceApp() {
           <InstallAppButton variant="mobile" />
         </header>
 
+        {/* Mobile 저장소 모드 전환 바: ☁️ OneDrive (200GB) | 💻 내 PC (D:) + 온라인/오프라인 배지 */}
+        <div className="lg:hidden px-3 py-2 bg-white border-b border-violet-100 flex items-center gap-2 shrink-0">
+          <StorageModeSwitch
+            mode={storageMode}
+            onChange={handleChangeStorageMode}
+            health={localHealth}
+            compact
+            className="flex-1 min-w-0"
+          />
+        </div>
+
         {/* Main Workspace Split (Content + Inspector Drawer) */}
         <div className="flex-1 flex min-h-0 overflow-hidden">
           {workspace ? (
+            storageMode === 'local' ? (
+              localHealth === 'online' ? (
+                <LocalPcExplorer
+                  mode={activeNav === 'trash' ? 'trash' : 'drive'}
+                  serverUrl={localServerUrl}
+                  getIdToken={getFirebaseIdToken}
+                  onToast={showToast}
+                  onStatusChange={setLocalStatus}
+                  onConnectionLost={() => void runLocalHealthCheck()}
+                  onSwitchToOneDrive={() => handleChangeStorageMode('onedrive')}
+                  onChangeServerUrl={handleChangeServerUrl}
+                />
+              ) : localHealth === 'offline' ? (
+                <LocalPcOfflineCard
+                  serverUrl={localServerUrl}
+                  health={localHealth}
+                  errorMessage={localHealthMessage}
+                  onRecheck={() => void runLocalHealthCheck()}
+                  onSwitchToOneDrive={() => handleChangeStorageMode('onedrive')}
+                  onSaveServerUrl={handleChangeServerUrl}
+                />
+              ) : (
+                <div className="flex-1 flex items-center justify-center gap-2.5 text-sm text-violet-700 bg-[#faf8ff]">
+                  <Loader2 className="w-4 h-4 animate-spin text-violet-500" />
+                  내 PC 연결 확인 중...
+                </div>
+              )
+            ) : (
             <>
               {(activeNav === 'drive' ||
                 activeNav === 'recent' ||
@@ -1345,6 +1472,7 @@ function NasWorkspaceApp() {
                   />
                 )}
             </>
+            )
           ) : (
             <div className="flex-1 flex items-center justify-center p-6 text-sm text-slate-500">
               밤 저장소를 불러오는 중입니다...
