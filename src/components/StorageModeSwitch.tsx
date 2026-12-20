@@ -94,7 +94,7 @@ export function StorageModeSwitch({
           aria-label="OneDrive (Bam-NAS · 200GB) 모드"
           onClick={() => onChange('onedrive')}
           title="☁️ OneDrive (Bam-NAS · 200GB) — 밖에서도 언제나 사용"
-          className={`${tabBase} flex-1 text-[11px] px-2 py-1.5 ${!localActive ? activeTab : idleTab}`}
+          className={`${tabBase} flex-[1.5] text-[11px] px-2 py-1.5 ${!localActive ? activeTab : idleTab}`}
         >
           <span aria-hidden="true">☁️</span>
           <span className="truncate">OneDrive (200GB)</span>

@@ -117,11 +117,31 @@ function folderLabelOfPath(path: string): string {
 
 type PreviewKind = 'image' | 'text' | 'pdf';
 
+// isTextPreviewable 은 mime 에 'xml' 포함 여부를 보는데 Office(openxmlformats)·HWP 까지
+// 텍스트로 잡히므로, 로컬 미리보기에서는 이런 바이너리 문서를 텍스트에서 제외합니다.
+const BINARY_DOCUMENT_EXTENSIONS = new Set([
+  'xlsx', 'xls', 'docx', 'doc', 'pptx', 'ppt', 'hwp', 'hwpx',
+  'zip', '7z', 'rar', 'mp4', 'mkv', 'mov', 'mp3', 'exe',
+]);
+
 function previewKindOf(item: Pick<LocalItem, 'kind' | 'name' | 'mime_type'>): PreviewKind | null {
   if (item.kind !== 'file') return null;
   if (isImagePreviewable(item.mime_type, item.name)) return 'image';
-  if (isTextPreviewable(item.mime_type, item.name)) return 'text';
   if (isPdfPreviewable(item.mime_type, item.name)) return 'pdf';
+  const lowerMime = (item.mime_type || '').toLowerCase();
+  const ext = (item.name.split('.').pop() || '').toLowerCase();
+  if (
+    BINARY_DOCUMENT_EXTENSIONS.has(ext) ||
+    lowerMime.includes('openxmlformats') ||
+    lowerMime.includes('msword') ||
+    lowerMime.includes('ms-excel') ||
+    lowerMime.includes('ms-powerpoint') ||
+    lowerMime.includes('x-hwp') ||
+    lowerMime.includes('hancom')
+  ) {
+    return null;
+  }
+  if (isTextPreviewable(item.mime_type, item.name)) return 'text';
   return null;
 }
 
@@ -1767,7 +1787,7 @@ export function LocalPcExplorer({
               ))}
             </div>
 
-            <div className="grid grid-cols-2 sm:flex sm:flex-nowrap sm:items-center sm:justify-end sm:gap-2 sm:shrink-0 gap-1.5">
+            <div className="grid grid-cols-3 sm:flex sm:flex-nowrap sm:items-center sm:justify-end sm:gap-2 sm:shrink-0 gap-1.5">
               <button
                 type="button"
                 onClick={() => {
@@ -1792,7 +1812,7 @@ export function LocalPcExplorer({
                 type="button"
                 onClick={openTextModal}
                 aria-label="텍스트 파일 작성"
-                className="col-span-2 sm:col-span-1 inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 sm:py-2 text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-lg transition-colors whitespace-nowrap min-w-0"
+                className="inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 sm:py-2 text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-lg transition-colors whitespace-nowrap min-w-0"
               >
                 <FileText className="w-3.5 h-3.5 shrink-0" />
                 텍스트 작성
