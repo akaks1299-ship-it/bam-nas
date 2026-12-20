@@ -43,9 +43,9 @@ export const ONEDRIVE_REGION = 'auto';
 export const ONEDRIVE_BASE_QUOTA_BYTES = 1024 * 1024 * 1024 * 1024; // 1TB
 /**
  * 밤 저장 상한 — 도범님 요청으로 OneDrive 1TB 전체를 열지 않고 이 앱이 저장하는
- * 파일 합계가 400GB를 넘으면 업로드를 차단합니다. (R2의 9GB 안전 상한과 같은 방식)
+ * 파일 합계가 200GB를 넘으면 업로드를 차단합니다. (R2의 9GB 안전 상한과 같은 방식)
  */
-export const ONEDRIVE_SAFE_LIMIT_BYTES = BAM_STORAGE_LIMIT_BYTES; // 400GB
+export const ONEDRIVE_SAFE_LIMIT_BYTES = BAM_STORAGE_LIMIT_BYTES; // 200GB
 
 /** Graph 업로드 세션 청크 크기: 320KiB의 배수(10MiB = 320KiB × 32) */
 export const ONEDRIVE_CHUNK_BYTES = 10 * 1024 * 1024;
@@ -177,14 +177,14 @@ export function oneDriveQuotaState(usedBytes: number, incomingBytes: number) {
   };
 }
 
-/** OneDrive 저장 상한 400GB 초과 시 업로드를 막고 사용자에게 보여줄 메시지를 만듭니다. */
+/** OneDrive 저장 상한 200GB 초과 시 업로드를 막고 사용자에게 보여줄 메시지를 만듭니다. */
 export function assertOneDriveQuota(nodes: NasNode[], incomingBytes: number): void {
   const state = oneDriveQuotaState(oneDriveUsageBytes(nodes), incomingBytes);
   if (!state.exceeded) return;
   const usedGb = (state.usedBytes / (1024 * 1024 * 1024)).toFixed(2);
   const incomingMb = (Math.max(0, incomingBytes) / (1024 * 1024)).toFixed(1);
   throw new Error(
-    `밤 저장 상한 400GB를 넘어 업로드를 차단했습니다. 현재 OneDrive 파일 ${usedGb}GB, 이번 파일 ${incomingMb}MB. ` +
+    `밤 저장 상한 200GB를 넘어 업로드를 차단했습니다. 현재 OneDrive 파일 ${usedGb}GB, 이번 파일 ${incomingMb}MB. ` +
       `휴지통의 파일을 영구 삭제하면 용량이 다시 확보됩니다.`
   );
 }

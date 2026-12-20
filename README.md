@@ -4,7 +4,7 @@
 
 - 라이브 주소: **https://akaks1299-ship-it.github.io/bam-nas/**
 - 저장 위치: 개인 OneDrive(`ckehqja@gmail.com`) 루트의 **`Bam-NAS`** 폴더 (기존 경남회관 NAS의 `TeamVault-NAS` 폴더와 완전 분리)
-- 저장 상한: **400GB** (`400 × 1024³` bytes, 초과 업로드 자동 차단 · 80% 이상이면 상단 용량 배너)
+- 저장 상한: **200GB** (`200 × 1024³` bytes, 초과 업로드 자동 차단 · 80% 이상이면 상단 용량 배너)
 - 로그인 허용 계정: **`ckehqja@gmail.com` 단독**
 
 ## 무엇이 들어 있나
@@ -43,9 +43,9 @@ Firebase 콘솔 → 프로젝트 `brave-gate-dlhpf` → Firestore Database → *
 | 워크스페이스 | `ws_…` 임의 | `bam_personal_chadobeom` 고정 |
 | OneDrive 폴더 | `TeamVault-NAS` | `Bam-NAS` |
 | Worker | `teamvault-nas-r2` | `bam-nas-r2` |
-| 상한 | 100GB | 400GB |
+| 상한 | 100GB | 200GB |
 | 로그인 | 경남회관 초대 코드 | `ckehqja@gmail.com` 단독 |
-| SW 캐시 | `gyeongnam-nas-*` | `bam-nas-bam-v1` (`scope: /bam-nas/`) |
+| SW 캐시 | `gyeongnam-nas-*` | `bam-nas-bam-v2` (`scope: /bam-nas/`) |
 | 테마 | 앰버/골드 | 연보라(라벤더) `#d8b4fe → #a78bfa` |
 
 ## 기능 (기존 경남회관 NAS 최신 기능 유지)

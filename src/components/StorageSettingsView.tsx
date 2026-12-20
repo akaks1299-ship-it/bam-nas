@@ -45,7 +45,7 @@ const LIMIT_GB = Math.round(BAM_STORAGE_LIMIT_BYTES / (1024 * 1024 * 1024));
 
 /**
  * 밤 — 저장소 상태 화면 (도범님 개인 전용)
- * Microsoft OneDrive 루트의 `Bam-NAS` 폴더 한 곳만 사용합니다. 저장 상한은 400GB 입니다.
+ * Microsoft OneDrive 루트의 `Bam-NAS` 폴더 한 곳만 사용합니다. 저장 상한은 200GB 입니다.
  * (기존 경남회관 NAS 의 TeamVault-NAS 폴더 · R2 · GitHub 저장소와는 완전히 분리)
  */
 export function StorageSettingsView({

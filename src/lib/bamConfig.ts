@@ -5,7 +5,7 @@ import type { User } from 'firebase/auth';
  * ------------------------------------------------------------------
  * · 허용 계정 : ckehqja@gmail.com 하나뿐. (클라이언트 + Firestore 규칙 + Worker 3중 잠금)
  * · 저장 위치 : 개인 OneDrive 의 `Bam-NAS` 폴더 (기존 경남회관 NAS 의 `TeamVault-NAS` 와 완전 분리)
- * · 저장 상한 : 400GB
+ * · 저장 상한 : 200GB
  * · 워크스페이스 : 고정 개인 워크스페이스 ID 하나만 사용 (기존 경남회관 NAS 데이터와 섞이지 않음)
  */
 
@@ -23,8 +23,8 @@ export const BAM_ONEDRIVE_ROOT_FOLDER = 'Bam-NAS';
 /** 밤 전용 Cloudflare Worker (ONEDRIVE_ROOT_FOLDER=Bam-NAS, ckehqja@gmail.com 토큰만 허용) */
 export const BAM_ONEDRIVE_WORKER_URL = 'https://bam-nas-r2.akaks1299.workers.dev';
 
-/** 밤 저장 상한 — 400GB */
-export const BAM_STORAGE_LIMIT_BYTES = 400 * 1024 * 1024 * 1024;
+/** 밤 저장 상한 — 200GB */
+export const BAM_STORAGE_LIMIT_BYTES = 200 * 1024 * 1024 * 1024;
 
 /**
  * 밤에 로그인할 수 있는 계정인지 검사합니다.

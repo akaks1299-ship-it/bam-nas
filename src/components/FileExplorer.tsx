@@ -1680,7 +1680,7 @@ export function FileExplorer({
           <p className="text-xs text-violet-700 mt-1">
             {preserveOriginal ? '원본 화질 모드 · ' : '사진 자동 압축 모드 · '}
             {storageEngine === 'onedrive'
-              ? 'Microsoft OneDrive · Bam-NAS로 업로드됩니다 (밤 저장 상한 400GB)'
+              ? 'Microsoft OneDrive · Bam-NAS로 업로드됩니다 (밤 저장 상한 200GB)'
               : storageEngine === 'r2'
                 ? 'Cloudflare R2 무료 저장소로 업로드됩니다 (파일당 최대 5GB · 9GB 안전 상한)'
                 : githubConnected
@@ -1836,7 +1836,7 @@ export function FileExplorer({
         <div className="px-6 py-2.5 bg-indigo-50 border-b border-indigo-200 flex flex-wrap items-center justify-between gap-2 text-xs">
           <p className="text-indigo-900">
             <span className="font-semibold">Microsoft OneDrive · Bam-NAS</span>에 저장됩니다. 밤 저장 상한{' '}
-            <span className="font-semibold">400GB</span>를 넘는 업로드는 자동으로 차단됩니다.
+            <span className="font-semibold">200GB</span>를 넘는 업로드는 자동으로 차단됩니다.
           </p>
           <button
             type="button"

@@ -1,6 +1,6 @@
 {
   "name": "밤",
-  "description": "도범님 개인 전용 파일 저장소 밤 (OneDrive Bam-NAS · 400GB)",
+  "description": "도범님 개인 전용 파일 저장소 밤 (OneDrive Bam-NAS · 200GB)",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

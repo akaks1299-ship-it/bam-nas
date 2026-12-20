@@ -162,7 +162,7 @@ export async function logWorkspaceActivity(
  * · ckehqja@gmail.com 계정이 아니면 아무것도 읽거나 쓰지 않고 즉시 거부합니다.
  * · 처음 로그인하면 워크스페이스 · 소유자 멤버 · 비공개 멤버십 색인 · OneDrive 저장 설정을
  *   자동으로 만들어 바로 파일을 올릴 수 있게 합니다. (기존 경남회관 NAS 워크스페이스와 분리)
- * · 저장 폴더는 OneDrive 루트의 `Bam-NAS`, Worker 는 밤 전용 Worker, 상한은 400GB 입니다.
+ * · 저장 폴더는 OneDrive 루트의 `Bam-NAS`, Worker 는 밤 전용 Worker, 상한은 200GB 입니다.
  */
 export async function ensurePersonalBamWorkspace(user: User): Promise<string> {
   if (!isAllowedBamAccount(user)) {
@@ -1427,7 +1427,7 @@ export async function saveOneDriveStorageConfig(
       user,
       'connect_github',
       `Microsoft OneDrive · ${rootFolder}`,
-      'OneDrive 저장소 연동 (400GB 저장 상한, Worker Graph 프록시)'
+      'OneDrive 저장소 연동 (200GB 저장 상한, Worker Graph 프록시)'
     );
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);

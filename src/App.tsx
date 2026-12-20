@@ -159,7 +159,7 @@ function NasWorkspaceApp() {
   // 진행 중인 다운로드 요청을 취소하기 위한 AbortController (단일 · 여러 파일 · ZIP 공통)
   const downloadAbortRef = useRef<AbortController | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
-  // OneDrive 실제 드라이브 잔여 용량(참고 표시) — 밤 저장 상한(400GB)과 별개
+  // OneDrive 실제 드라이브 잔여 용량(참고 표시) — 밤 저장 상한(200GB)과 별개
   const [oneDriveQuota, setOneDriveQuota] = useState<OneDriveQuota | null>(null);
 
   // Incoming URL share link (?ws=...&share=...)
@@ -469,7 +469,7 @@ function NasWorkspaceApp() {
 
   // 저장소 사용량 상태 (상단·사이드바·설정 화면 공통)
   //   · R2      : 워크스페이스 R2 파일 합계 / 9GB 안전 상한
-  //   · OneDrive: 워크스페이스 OneDrive 파일 합계 / 400GB 저장 상한 (실제 드라이브 잔여는 참고 표시)
+  //   · OneDrive: 워크스페이스 OneDrive 파일 합계 / 200GB 저장 상한 (실제 드라이브 잔여는 참고 표시)
   const storageUsage = useMemo(() => {
     if (storageEngine === 'onedrive') {
       const state = oneDriveQuotaState(oneDriveUsageBytes(nodes), 0);
@@ -555,7 +555,7 @@ function NasWorkspaceApp() {
       );
 
     // 1) 원본 화질 옵션이 꺼져 있으면 사진을 먼저 자동 압축합니다.
-    //    400GB 상한 검사와 업로드는 압축된 실제 크기를 기준으로 합니다.
+    //    200GB 상한 검사와 업로드는 압축된 실제 크기를 기준으로 합니다.
     const preparedFiles: File[] = [];
     for (let i = 0; i < files.length; i++) {
       const originalFile = files[i];
