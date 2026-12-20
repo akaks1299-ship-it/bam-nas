@@ -1522,7 +1522,6 @@ export function LocalPcExplorer({
     <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
       {displayItems.map((item) => {
         const isFolder = item.kind === 'folder';
-        const canPreview = !isFolder && Boolean(previewKindOf(item));
         return (
           <div
             key={item.path}
@@ -1533,20 +1532,6 @@ export function LocalPcExplorer({
               <span className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-violet-50 border border-violet-100 shrink-0">
                 <LocalItemIcon item={item} className="w-5 h-5" />
               </span>
-              {canPreview && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    void openPreview(item);
-                  }}
-                  title="미리보기"
-                  aria-label={`${item.name} 미리보기`}
-                  className="p-1 text-slate-400 hover:text-violet-700 rounded-md"
-                >
-                  <Eye className="w-3.5 h-3.5" />
-                </button>
-              )}
             </div>
             <div className="min-w-0">
               <p className="text-sm font-medium text-slate-900 truncate" title={item.name}>
