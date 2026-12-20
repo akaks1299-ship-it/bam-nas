@@ -45,8 +45,11 @@ Firebase 콘솔 → 프로젝트 `brave-gate-dlhpf` → Firestore Database → *
 | Worker | `teamvault-nas-r2` | `bam-nas-r2` |
 | 상한 | 100GB | 200GB |
 | 로그인 | 경남회관 초대 코드 | `ckehqja@gmail.com` 단독 |
-| SW 캐시 | `gyeongnam-nas-*` | `bam-nas-bam-v4` (`scope: /bam-nas/`) |
+| Firebase 앱 이름 | `[DEFAULT]` (기본 앱) | `bam-personal` (Auth 세션 키 분리) |
+| SW 캐시 | `gyeongnam-nas-*` | `bam-nas-bam-v5` (`scope: /bam-nas/`) |
 | 테마 | 앰버/골드 | 연보라(라벤더) `#d8b4fe → #a78bfa` |
+
+Firebase 앱 인스턴스를 **`bam-personal`** 로 분리해, Auth 세션 키(`firebase:authUser:<apiKey>:bam-personal`)가 경남회관 NAS(`[DEFAULT]`)와 공유되지 않습니다. 그래서 `밤` 탭이 허용되지 않은 계정을 감지해 즉시 `signOut()` 해도 `경남회관 NAS`의 로그인은 유지되고, 두 앱에 서로 다른 계정으로 동시에 로그인해 쓸 수 있습니다.
 
 ## 저장소 모드 두 가지 — ☁️ OneDrive(기본) | 💻 내 PC (D:\BamNAS)
 

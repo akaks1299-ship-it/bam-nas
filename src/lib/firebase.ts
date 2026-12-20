@@ -3,7 +3,13 @@ import { getAuth, GoogleAuthProvider, getRedirectResult, signInWithPopup, signIn
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
-const app = initializeApp(firebaseConfig);
+// 밤 전용 Firebase 앱 이름.
+// 같은 오리진(akaks1299-ship-it.github.io)의 경남회관 NAS(/nas/)는 기본 앱 [DEFAULT]를 씁니다.
+// Firebase Auth 세션 키는 `firebase:authUser:<apiKey>:<appName>` 이라, 앱 이름을 분리하면
+// 밤의 signOut·로그인이 경남회관 NAS의 로그인 세션을 절대 지우지 않습니다.
+export const BAM_FIREBASE_APP_NAME = 'bam-personal';
+
+const app = initializeApp(firebaseConfig, BAM_FIREBASE_APP_NAME);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 
@@ -24,7 +30,8 @@ export async function signInWithGooglePopup() {
   }
 }
 
-const REDIRECT_FLAG = 'teamvault:auth-redirect-pending';
+// 같은 오리진의 경남회관 NAS 와 섞이지 않도록 밤 전용 localStorage 키를 씁니다.
+const REDIRECT_FLAG = 'bam:auth-redirect-pending';
 
 /** 팝업을 쓸 수 없는 환경(사내망·웹뷰 등)을 위한 같은 화면 이동 방식 로그인 */
 export async function signInWithGoogleRedirect() {
