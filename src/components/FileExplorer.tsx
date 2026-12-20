@@ -207,6 +207,13 @@ export function FileExplorer({
   const [isDraggingOver, setIsDraggingOver] = useState(false);
   // 기본값 OFF = 사진 자동 압축 업로드, 사용자가 직접 체크해야만 원본 화질로 업로드합니다.
   const [preserveOriginal, setPreserveOriginal] = useState(false);
+  // 첫 로딩 완료 전에는 빈 폴더 안내를 띄우지 않습니다.
+  // (노드 목록이 아직 서버에서 오기 전에 loading이 잠깐 false로 보이는 순간에도
+  //  '이 폴더에 아직 파일이 없습니다' 화면이 깜빡이지 않게 막는 가드)
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
+  useEffect(() => {
+    if (!loading && !hasLoadedOnce) setHasLoadedOnce(true);
+  }, [loading, hasLoadedOnce]);
 
   // 여러 사진(2장 이상)을 올리면 폴더 제목을 필수로 받는 모달 스테이트
   const [pendingPhotoFiles, setPendingPhotoFiles] = useState<File[] | null>(null);
@@ -2041,7 +2048,7 @@ export function FileExplorer({
       {/* Main Content Area */}
       {/* 모바일은 좌우 여백을 px-4(상단 툴바와 같은 선)로 줄여 이름 칸 폭을 더 확보합니다. */}
       <div className="flex-1 overflow-y-auto p-4 sm:p-6">
-        {loading ? (
+        {loading || (!hasLoadedOnce && visibleNodes.length === 0) ? (
           <div className="bg-white border border-slate-200 rounded-xl overflow-hidden divide-y divide-slate-100">
             {[1, 2, 3, 4, 5].map((i) => (
               <div key={i} className="h-12 px-4 flex items-center justify-between animate-pulse">

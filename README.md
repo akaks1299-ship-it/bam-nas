@@ -45,7 +45,7 @@ Firebase 콘솔 → 프로젝트 `brave-gate-dlhpf` → Firestore Database → *
 | Worker | `teamvault-nas-r2` | `bam-nas-r2` |
 | 상한 | 100GB | 200GB |
 | 로그인 | 경남회관 초대 코드 | `ckehqja@gmail.com` 단독 |
-| SW 캐시 | `gyeongnam-nas-*` | `bam-nas-bam-v3` (`scope: /bam-nas/`) |
+| SW 캐시 | `gyeongnam-nas-*` | `bam-nas-bam-v4` (`scope: /bam-nas/`) |
 | 테마 | 앰버/골드 | 연보라(라벤더) `#d8b4fe → #a78bfa` |
 
 ## 저장소 모드 두 가지 — ☁️ OneDrive(기본) | 💻 내 PC (D:\BamNAS)

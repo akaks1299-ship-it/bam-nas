@@ -747,6 +747,20 @@ export function LocalPcExplorer({
   // 동시 요청 중 마지막 요청만 반영
   const listSeqRef = useRef(0);
 
+  // onToast·onConnectionLost는 부모(App)가 렌더마다 새로 만들 수도 있어서 ref로 최신 값만 참조합니다.
+  // 이들을 useCallback/useEffect 의존성에 넣으면 목록 조회 → 상태 보고 → App 리렌더 → 콜백 교체 →
+  // 다시 목록 조회로 이어지는 무한 재조회 루프가 생깁니다.
+  const onToastRef = useRef(onToast);
+  onToastRef.current = onToast;
+  const onConnectionLostRef = useRef(onConnectionLost);
+  onConnectionLostRef.current = onConnectionLost;
+
+  // 첫 로딩 완료 전에는 빈 폴더 안내를 띄우지 않습니다. (첫 조회 전 깜빡임 방지 가드)
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
+  useEffect(() => {
+    if (!loading && !hasLoadedOnce) setHasLoadedOnce(true);
+  }, [loading, hasLoadedOnce]);
+
   // 상태 변경 → 사이드바 저장소 요약에 반영
   useEffect(() => {
     onStatusChange?.(status);
@@ -787,7 +801,7 @@ export function LocalPcExplorer({
         if (isAbortError(err)) return;
         if (isLocalNetworkError(err)) {
           setListError(localErrorMessage(err));
-          onConnectionLost?.();
+          onConnectionLostRef.current?.();
           return;
         }
         setListError(localErrorMessage(err));
@@ -795,7 +809,7 @@ export function LocalPcExplorer({
         if (seq === listSeqRef.current) setLoading(false);
       }
     },
-    [ctx, currentPath, sortField, sortOrder, onConnectionLost]
+    [ctx, currentPath, sortField, sortOrder]
   );
 
   const loadTrash = useCallback(
@@ -816,7 +830,7 @@ export function LocalPcExplorer({
         if (isAbortError(err)) return;
         if (isLocalNetworkError(err)) {
           setListError(localErrorMessage(err));
-          onConnectionLost?.();
+          onConnectionLostRef.current?.();
           return;
         }
         setListError(localErrorMessage(err));
@@ -824,7 +838,7 @@ export function LocalPcExplorer({
         if (seq === listSeqRef.current) setLoading(false);
       }
     },
-    [ctx, onConnectionLost]
+    [ctx]
   );
 
   useEffect(() => {
@@ -855,11 +869,11 @@ export function LocalPcExplorer({
       .catch((err) => {
         if (cancelled) return;
         if (isLocalNetworkError(err)) {
-          onConnectionLost?.();
+          onConnectionLostRef.current?.();
           return;
         }
         setSearchResults([]);
-        onToast(localErrorMessage(err, '검색에 실패했습니다.'), 'error');
+        onToastRef.current(localErrorMessage(err, '검색에 실패했습니다.'), 'error');
       })
       .finally(() => {
         if (!cancelled) setSearching(false);
@@ -867,7 +881,7 @@ export function LocalPcExplorer({
     return () => {
       cancelled = true;
     };
-  }, [mode, searchQuery, ctx, onConnectionLost, onToast]);
+  }, [mode, searchQuery, ctx]);
 
   // ---- 파생 값 -------------------------------------------------------------
 
@@ -2001,7 +2015,7 @@ export function LocalPcExplorer({
               </button>
             </div>
           </div>
-        ) : loading ? (
+        ) : loading || (!hasLoadedOnce && displayItems.length === 0) ? (
           <div className="bg-white border border-slate-200 rounded-xl overflow-hidden divide-y divide-slate-100">
             {[1, 2, 3, 4, 5].map((i) => (
               <div key={i} className="h-12 px-4 flex items-center justify-between animate-pulse">

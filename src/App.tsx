@@ -127,6 +127,9 @@ function waitWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
 // 앱 아이콘(public/icon-192.png) — 안드로이드 앱 아이콘·브라우저 탭 파비콘과 같은 이미지
 const BAM_LOGO_URL = `${import.meta.env.BASE_URL}icon-192.png`;
 
+// 노드 목록 첫 스냅샷이 서버에서 오지 않을 때(오프라인 등) 로딩 스켈레톤을 풀어 주는 대기 시간
+const NODES_FIRST_LOAD_FALLBACK_MS = 2500;
+
 interface ToastState {
   id: number;
   message: string;
@@ -195,13 +198,15 @@ function NasWorkspaceApp() {
   // 폰의 뒤로가기에서 사이트를 벗어나지 않고 앱의 이전 화면으로 돌아오게 합니다.
   // (popstate로 되돌린 뒤에는 history.state가 이미 그 화면이므로 다시 push하지 않습니다.)
 
-  const showToast = (message: string, tone: 'default' | 'error' = 'default') => {
+  // 자식 컴포넌트에 넘기는 콜백은 useCallback으로 고정합니다.
+  // (매 렌더마다 새 함수가 되면 자식의 useEffect/useCallback 의존성이 바뀌어 목록 재조회 루프가 생깁니다.)
+  const showToast = useCallback((message: string, tone: 'default' | 'error' = 'default') => {
     const id = Date.now();
     setToast({ id, message, tone });
     window.setTimeout(() => {
       setToast((prev) => (prev?.id === id ? null : prev));
     }, 4500);
-  };
+  }, []);
 
   // 1. Auth readiness gate — ckehqja@gmail.com 단독 잠금
   //    허용되지 않은 계정은 로그인 직후 즉시 signOut() 하고 데이터는 전혀 읽지 않습니다.
@@ -293,30 +298,46 @@ function NasWorkspaceApp() {
   }, [authReady, user, allowedUser, storageMode, runLocalHealthCheck]);
 
   /** 저장소 모드 전환 (☁️ OneDrive ↔ 💻 내 PC) */
-  const handleChangeStorageMode = (next: StorageMode) => {
-    if (next === storageMode) return;
-    saveStorageMode(next);
-    setStorageMode(next);
-    setSelectedNodeId(null);
-    setDrawerMoveTargets(null);
-    if (activeNav !== 'drive' && activeNav !== 'trash') setActiveNav('drive');
-    if (next === 'onedrive') {
-      setLocalHealth('unknown');
-      setLocalHealthMessage(null);
-      setLocalStatus(null);
-    }
-  };
+  const handleChangeStorageMode = useCallback(
+    (next: StorageMode) => {
+      if (next === storageMode) return;
+      saveStorageMode(next);
+      setStorageMode(next);
+      setSelectedNodeId(null);
+      setDrawerMoveTargets(null);
+      setActiveNav((prev) => (prev !== 'drive' && prev !== 'trash' ? 'drive' : prev));
+      if (next === 'onedrive') {
+        setLocalHealth('unknown');
+        setLocalHealthMessage(null);
+        setLocalStatus(null);
+      }
+    },
+    [storageMode]
+  );
 
   /** 내 PC 서버 주소 저장 (바뀌면 주소 변경을 감지한 효과가 health를 다시 확인) */
-  const handleChangeServerUrl = (raw: string) => {
-    const normalized = saveLocalServerUrl(raw);
-    if (normalized === localServerUrl) {
-      if (storageMode === 'local') void runLocalHealthCheck(normalized);
-      return;
-    }
-    setLocalServerUrl(normalized);
-    setLocalStatus(null);
-  };
+  const handleChangeServerUrl = useCallback(
+    (raw: string) => {
+      const normalized = saveLocalServerUrl(raw);
+      if (normalized === localServerUrl) {
+        if (storageMode === 'local') void runLocalHealthCheck(normalized);
+        return;
+      }
+      setLocalServerUrl(normalized);
+      setLocalStatus(null);
+    },
+    [localServerUrl, storageMode, runLocalHealthCheck]
+  );
+
+  /** 내 PC 서버 연결이 끊겼을 때 상태를 다시 확인합니다. (LocalPcExplorer props로 고정 전달) */
+  const handleLocalConnectionLost = useCallback(() => {
+    void runLocalHealthCheck();
+  }, [runLocalHealthCheck]);
+
+  /** 내 PC 모드 → OneDrive 모드 전환 (LocalPcExplorer · 오프라인 카드용 고정 콜백) */
+  const handleSwitchToOneDrive = useCallback(() => {
+    handleChangeStorageMode('onedrive');
+  }, [handleChangeStorageMode]);
 
   // Check URL share params once signed in
   useEffect(() => {
@@ -353,6 +374,8 @@ function NasWorkspaceApp() {
     const unsubWs = onSnapshot(
       wsRef,
       (snap) => {
+        // 서버 응답 전 캐시의 '문서 없음'은 무시합니다. (준비 중 화면이 깜빡이는 것을 막습니다)
+        if (!snap.exists() && snap.metadata.fromCache) return;
         setWorkspace(snap.exists() ? (snap.data() as Workspace) : null);
       },
       (err) => handleFirestoreError(err, OperationType.GET, `workspaces/${activeWorkspaceId}`)
@@ -381,6 +404,15 @@ function NasWorkspaceApp() {
     );
 
     const nodesPath = `workspaces/${activeWorkspaceId}/nodes`;
+    // 첫 노드 목록이 서버에서 도착하기 전에는 로딩을 풀지 않습니다.
+    // (캐시에서 온 빈 스냅샷으로 loading이 먼저 false가 되면 '이 폴더에 아직 파일이 없습니다'
+    //  빈 폴더 화면이 잠깐 떴다가 목록으로 바뀌는 깜빡임이 생깁니다.)
+    let nodesFirstLoadSettled = false;
+    const nodesFirstLoadTimer = window.setTimeout(() => {
+      if (nodesFirstLoadSettled) return;
+      nodesFirstLoadSettled = true;
+      setNodesLoading(false);
+    }, NODES_FIRST_LOAD_FALLBACK_MS);
     const unsubNodes = onSnapshot(
       query(
         collection(db, 'workspaces', activeWorkspaceId, 'nodes'),
@@ -388,7 +420,14 @@ function NasWorkspaceApp() {
         limit(300)
       ),
       (snap) => {
-        setNodes(snap.docs.map((d) => d.data() as NasNode));
+        const list = snap.docs.map((d) => d.data() as NasNode);
+        if (snap.metadata.fromCache && list.length === 0) {
+          // 서버 응답 전 캐시의 빈 결과는 아직 '로딩 완료'가 아닙니다.
+          return;
+        }
+        nodesFirstLoadSettled = true;
+        window.clearTimeout(nodesFirstLoadTimer);
+        setNodes(list);
         setNodesLoading(false);
       },
       (err) => handleFirestoreError(err, OperationType.LIST, nodesPath)
@@ -427,6 +466,7 @@ function NasWorkspaceApp() {
     );
 
     return () => {
+      window.clearTimeout(nodesFirstLoadTimer);
       unsubWs();
       unsubMembers();
       unsubGh();
@@ -1334,8 +1374,8 @@ function NasWorkspaceApp() {
                   getIdToken={getFirebaseIdToken}
                   onToast={showToast}
                   onStatusChange={setLocalStatus}
-                  onConnectionLost={() => void runLocalHealthCheck()}
-                  onSwitchToOneDrive={() => handleChangeStorageMode('onedrive')}
+                  onConnectionLost={handleLocalConnectionLost}
+                  onSwitchToOneDrive={handleSwitchToOneDrive}
                   onChangeServerUrl={handleChangeServerUrl}
                 />
               ) : localHealth === 'offline' ? (
@@ -1343,8 +1383,8 @@ function NasWorkspaceApp() {
                   serverUrl={localServerUrl}
                   health={localHealth}
                   errorMessage={localHealthMessage}
-                  onRecheck={() => void runLocalHealthCheck()}
-                  onSwitchToOneDrive={() => handleChangeStorageMode('onedrive')}
+                  onRecheck={handleLocalConnectionLost}
+                  onSwitchToOneDrive={handleSwitchToOneDrive}
                   onSaveServerUrl={handleChangeServerUrl}
                 />
               ) : (
