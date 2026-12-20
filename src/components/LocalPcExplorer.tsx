@@ -2621,14 +2621,6 @@ export function LocalPcExplorer({
                     <p className="text-xs text-slate-600 leading-relaxed max-w-md break-words">
                       {preview.videoMessage}
                     </p>
-                    <button
-                      type="button"
-                      onClick={() => void handleDownload(preview.item)}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-violet-700 bg-violet-50 border border-violet-200 hover:bg-violet-100 rounded-lg"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      다운로드
-                    </button>
                   </div>
                 ) : (
                   <div className="flex flex-col items-center">
