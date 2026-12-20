@@ -1,0 +1,13 @@
+node_modules/
+build/
+dist/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+
+# Cloudflare wrangler local state / secrets
+.wrangler/
+.dev.vars
+dist/

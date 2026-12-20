@@ -1,0 +1,35 @@
+{
+  "name": "밤",
+  "short_name": "밤",
+  "description": "도범님 개인 전용 파일 저장소 (OneDrive Bam-NAS · 400GB)",
+  "id": "/bam-nas/",
+  "start_url": "/bam-nas/",
+  "scope": "/bam-nas/",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#a78bfa",
+  "background_color": "#faf5ff",
+  "lang": "ko",
+  "dir": "ltr",
+  "categories": ["productivity", "utilities"],
+  "icons": [
+    {
+      "src": "/bam-nas/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/bam-nas/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/bam-nas/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

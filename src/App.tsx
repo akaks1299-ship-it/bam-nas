@@ -1,0 +1,1457 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { onAuthStateChanged, type User } from 'firebase/auth';
+import {
+  collection,
+  doc,
+  getDoc,
+  limit,
+  onSnapshot,
+  query,
+  where,
+} from 'firebase/firestore';
+import { Loader2, Menu, ShieldAlert, X } from 'lucide-react';
+import type {
+  ActivityLog,
+  GitHubStorageConfig,
+  NasNode,
+  NavSection,
+  ShareLink,
+  StorageEngine,
+  UploadOptions,
+  UploadTask,
+  Workspace,
+  WorkspaceMember,
+  WorkspaceRole,
+} from './types/nas';
+import {
+  auth,
+  completeRedirectSignIn,
+  db,
+  handleFirestoreError,
+  OperationType,
+  signOutUser,
+} from './lib/firebase';
+import {
+  addExternalLinkNode,
+  createFolder,
+  emptyTrash,
+  ensureUserProfile,
+  fetchFileContent,
+  fetchSharedLinkDetail,
+  moveNasNodes,
+  permanentlyDeleteNode,
+  purgeExpiredTrash,
+  toggleStarNode,
+  trashOrRestoreNode,
+  ensurePersonalBamWorkspace,
+  updateNasNodeMeta,
+  uploadNasFile,
+} from './lib/nasService';
+import {
+  formatBytes,
+  generateSafeId,
+  canAdminWorkspace,
+  canEditWorkspace,
+} from './lib/validation';
+import {
+  BAM_DENIED_MESSAGE,
+  BAM_WORKSPACE_ID,
+  isAllowedBamAccount,
+} from './lib/bamConfig';
+import { compressImageForUpload, isCompressibleImage } from './lib/imageCompression';
+import {
+  assertR2Quota,
+  isR2StorageConfig,
+  r2QuotaState,
+  r2UsageBytes,
+} from './lib/r2Storage';
+import {
+  assertOneDriveQuota,
+  fetchOneDriveStatus,
+  isOneDriveStorageConfig,
+  oneDriveQuotaState,
+  oneDriveUsageBytes,
+  readOneDriveConfig,
+  type OneDriveQuota,
+} from './lib/onedriveStorage';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { InstallAppButton } from './components/InstallAppButton';
+import { DownloadProgressOverlay, type DownloadJobState } from './components/DownloadProgressOverlay';
+import { MultiDownloadChoiceModal } from './components/MultiDownloadChoiceModal';
+import { FileExplorer } from './components/FileExplorer';
+import { FileInspectorDrawer } from './components/FileInspectorDrawer';
+import { LoginView } from './components/LoginView';
+import { MoveNodesModal } from './components/MoveNodesModal';
+import { SharedLinkModal, ShareLinksView } from './components/ShareLinksView';
+import { Sidebar } from './components/Sidebar';
+import { StorageSettingsView } from './components/StorageSettingsView';
+import { UploadProgressOverlay } from './components/UploadProgressOverlay';
+import { buildFolderStats } from './lib/folderSize';
+import { isTrashExpired } from './lib/trashRetention';
+import { downloadNodesAsZip, pickOutermost, safeZipSegment, todayStamp } from './lib/zipDownload';
+import { createAbortError, isAbortError } from './lib/downloadTransfer';
+
+/** 취소 가능한 짧은 대기 (여러 파일을 순서대로 저장할 때 파일 사이 간격용) */
+function waitWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(createAbortError());
+      return;
+    }
+    let timer = 0;
+    const onAbort = () => {
+      window.clearTimeout(timer);
+      reject(createAbortError());
+    };
+    timer = window.setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+// 앱 아이콘(public/icon-192.png) — 안드로이드 앱 아이콘·브라우저 탭 파비콘과 같은 이미지
+const BAM_LOGO_URL = `${import.meta.env.BASE_URL}icon-192.png`;
+
+interface ToastState {
+  id: number;
+  message: string;
+  tone: 'default' | 'error';
+}
+
+/** 브라우저 히스토리에 쌓는 앱 화면 상태 (안드로이드 뒤로가기 연동) */
+interface NasHistoryState {
+  nas: true;
+  workspaceId: string;
+  nav: NavSection;
+  folderId: string;
+  nodeId: string | null;
+}
+
+function NasWorkspaceApp() {
+  const [authReady, setAuthReady] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
+
+  const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>(null);
+  // 허용되지 않아 즉시 로그아웃된 계정 이메일 (차단 안내 표시용)
+  const [deniedEmail, setDeniedEmail] = useState<string | null>(null);
+  // 개인 저장소(워크스페이스) 준비 오류
+  const [bootError, setBootError] = useState<string | null>(null);
+
+  const [workspace, setWorkspace] = useState<Workspace | null>(null);
+  const [members, setMembers] = useState<WorkspaceMember[]>([]);
+  const [githubConfig, setGithubConfig] = useState<GitHubStorageConfig | null>(null);
+  const [nodes, setNodes] = useState<NasNode[]>([]);
+  const [nodesLoading, setNodesLoading] = useState(false);
+  const [shares, setShares] = useState<ShareLink[]>([]);
+  const [activities, setActivities] = useState<ActivityLog[]>([]);
+
+  const [activeNav, setActiveNav] = useState<NavSection>('drive');
+  const [currentFolderId, setCurrentFolderId] = useState<string>('root');
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [uploadTasks, setUploadTasks] = useState<UploadTask[]>([]);
+  // 폴더 통째로 / 선택 항목 ZIP 다운로드 · 파일 하나/여러 파일 다운로드 진행 상황
+  const [downloadJob, setDownloadJob] = useState<DownloadJobState | null>(null);
+  // 파일만 2개 이상 선택했을 때 「하나씩 바로 받기 / ZIP으로 묶어 받기」 선택을 기다리는 대상
+  const [multiDownloadChoice, setMultiDownloadChoice] = useState<NasNode[] | null>(null);
+  // 진행 중인 다운로드 요청을 취소하기 위한 AbortController (단일 · 여러 파일 · ZIP 공통)
+  const downloadAbortRef = useRef<AbortController | null>(null);
+  const [toast, setToast] = useState<ToastState | null>(null);
+  // OneDrive 실제 드라이브 잔여 용량(참고 표시) — NAS 저장 상한(100GB)과 별개
+  const [oneDriveQuota, setOneDriveQuota] = useState<OneDriveQuota | null>(null);
+
+  // Incoming URL share link (?ws=...&share=...)
+  const [incomingShare, setIncomingShare] = useState<ShareLink | null>(null);
+
+  // 상세보기 패널에서 「폴더 이동」을 눌렀을 때 여는 이동 창의 대상
+  const [drawerMoveTargets, setDrawerMoveTargets] = useState<NasNode[] | null>(null);
+
+  // ── 안드로이드(브라우저) 뒤로가기 연동 ───────────────────────────────
+  // 폴더 진입 · 메뉴 이동 · 상세보기를 window.history에 쌓아 두고,
+  // 폰의 뒤로가기에서 사이트를 벗어나지 않고 앱의 이전 화면으로 돌아오게 합니다.
+  // (popstate로 되돌린 뒤에는 history.state가 이미 그 화면이므로 다시 push하지 않습니다.)
+
+  const showToast = (message: string, tone: 'default' | 'error' = 'default') => {
+    const id = Date.now();
+    setToast({ id, message, tone });
+    window.setTimeout(() => {
+      setToast((prev) => (prev?.id === id ? null : prev));
+    }, 4500);
+  };
+
+  // 1. Auth readiness gate — ckehqja@gmail.com 단독 잠금
+  //    허용되지 않은 계정은 로그인 직후 즉시 signOut() 하고 데이터는 전혀 읽지 않습니다.
+  useEffect(() => {
+    void completeRedirectSignIn();
+    const unsub = onAuthStateChanged(auth, async (nextUser) => {
+      if (nextUser && !isAllowedBamAccount(nextUser)) {
+        setDeniedEmail(nextUser.email || '(이메일 없음)');
+        setUser(null);
+        setAuthReady(true);
+        setActiveWorkspaceId(null);
+        setWorkspace(null);
+        setNodes([]);
+        setMembers([]);
+        setGithubConfig(null);
+        try {
+          await signOutUser();
+        } catch (err) {
+          console.warn('Blocked account sign-out failed:', err);
+        }
+        return;
+      }
+
+      setDeniedEmail(null);
+      setBootError(null);
+      setUser(nextUser);
+      setAuthReady(true);
+      if (nextUser) {
+        try {
+          await ensureUserProfile(nextUser);
+        } catch (err) {
+          console.error('Failed ensuring user profile:', err);
+        }
+        try {
+          const wsId = await ensurePersonalBamWorkspace(nextUser);
+          setActiveWorkspaceId(wsId || BAM_WORKSPACE_ID);
+        } catch (err) {
+          console.error('Failed preparing personal workspace:', err);
+          setBootError(err instanceof Error ? err.message : '밤 저장소를 준비하지 못했습니다.');
+        }
+      } else {
+        setActiveWorkspaceId(null);
+        setWorkspace(null);
+        setNodes([]);
+        setMembers([]);
+        setGithubConfig(null);
+      }
+    });
+    return unsub;
+  }, []);
+
+  const uid = user?.uid;
+  const allowedUser = isAllowedBamAccount(user);
+
+  // Check URL share params once signed in
+  useEffect(() => {
+    if (!authReady || !uid || !allowedUser) return;
+    const params = new URLSearchParams(window.location.search);
+    const ws = params.get('ws');
+    const shareId = params.get('share');
+    if (!ws || !shareId) return;
+
+    fetchSharedLinkDetail(ws, shareId)
+      .then((detail) => {
+        if (detail) setIncomingShare(detail);
+      })
+      .catch(() => {});
+  }, [authReady, uid, allowedUser]);
+
+  // 3. Subscribe to active workspace data (Workspace doc, Members, GitHub Config, Nodes, Shares, Activities)
+  useEffect(() => {
+    if (!authReady || !uid || !allowedUser || !activeWorkspaceId) {
+      setWorkspace(null);
+      setMembers([]);
+      setGithubConfig(null);
+      setNodes([]);
+      setShares([]);
+      setActivities([]);
+      return;
+    }
+
+    setNodesLoading(true);
+    setCurrentFolderId('root');
+    setSelectedNodeId(null);
+
+    const wsRef = doc(db, 'workspaces', activeWorkspaceId);
+    const unsubWs = onSnapshot(
+      wsRef,
+      (snap) => {
+        setWorkspace(snap.exists() ? (snap.data() as Workspace) : null);
+      },
+      (err) => handleFirestoreError(err, OperationType.GET, `workspaces/${activeWorkspaceId}`)
+    );
+
+    const membersPath = `workspaces/${activeWorkspaceId}/members`;
+    const unsubMembers = onSnapshot(
+      query(
+        collection(db, 'workspaces', activeWorkspaceId, 'members'),
+        where('workspaceId', '==', activeWorkspaceId),
+        limit(100)
+      ),
+      (snap) => {
+        setMembers(snap.docs.map((d) => d.data() as WorkspaceMember));
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, membersPath)
+    );
+
+    const ghPath = `workspaces/${activeWorkspaceId}/storageConfig/github`;
+    const unsubGh = onSnapshot(
+      doc(db, 'workspaces', activeWorkspaceId, 'storageConfig', 'github'),
+      (snap) => {
+        setGithubConfig(snap.exists() ? (snap.data() as GitHubStorageConfig) : null);
+      },
+      (err) => handleFirestoreError(err, OperationType.GET, ghPath)
+    );
+
+    const nodesPath = `workspaces/${activeWorkspaceId}/nodes`;
+    const unsubNodes = onSnapshot(
+      query(
+        collection(db, 'workspaces', activeWorkspaceId, 'nodes'),
+        where('workspaceId', '==', activeWorkspaceId),
+        limit(300)
+      ),
+      (snap) => {
+        setNodes(snap.docs.map((d) => d.data() as NasNode));
+        setNodesLoading(false);
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, nodesPath)
+    );
+
+    const sharesPath = `workspaces/${activeWorkspaceId}/shares`;
+    const unsubShares = onSnapshot(
+      query(
+        collection(db, 'workspaces', activeWorkspaceId, 'shares'),
+        where('workspaceId', '==', activeWorkspaceId),
+        limit(100)
+      ),
+      (snap) => {
+        const list = snap.docs
+          .map((d) => d.data() as ShareLink)
+          .sort((a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0));
+        setShares(list);
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, sharesPath)
+    );
+
+    const actPath = `workspaces/${activeWorkspaceId}/activities`;
+    const unsubAct = onSnapshot(
+      query(
+        collection(db, 'workspaces', activeWorkspaceId, 'activities'),
+        where('workspaceId', '==', activeWorkspaceId),
+        limit(50)
+      ),
+      (snap) => {
+        const list = snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<ActivityLog, 'id'>) }))
+          .sort((a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0));
+        setActivities(list);
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, actPath)
+    );
+
+    return () => {
+      unsubWs();
+      unsubMembers();
+      unsubGh();
+      unsubNodes();
+      unsubShares();
+      unsubAct();
+    };
+  }, [authReady, uid, activeWorkspaceId]);
+
+  // 밤은 도범님 단독 소유자 워크스페이스입니다.
+  const currentRole: WorkspaceRole | null = useMemo(() => {
+    if (!uid || !allowedUser) return null;
+    const found = members.find((m) => m.uid === uid);
+    return found?.role ?? 'owner';
+  }, [members, uid, allowedUser]);
+
+  const selectedNode = useMemo(
+    () => nodes.find((n) => n.id === selectedNodeId) ?? null,
+    [nodes, selectedNodeId]
+  );
+
+  // 현재 화면을 나타내는 히스토리 상태
+  const viewSnapshot: NasHistoryState | null = workspace
+    ? {
+        nas: true,
+        workspaceId: workspace.id,
+        nav: activeNav,
+        folderId: currentFolderId,
+        nodeId: selectedNodeId,
+      }
+    : null;
+
+  // 화면이 바뀌면 히스토리에 쌓습니다. (첫 화면은 replaceState로 기준점을 만듭니다)
+  useEffect(() => {
+    if (!viewSnapshot) return;
+    const current = window.history.state as NasHistoryState | null;
+    const sameView =
+      current?.nas === true &&
+      current.workspaceId === viewSnapshot.workspaceId &&
+      current.nav === viewSnapshot.nav &&
+      current.folderId === viewSnapshot.folderId &&
+      current.nodeId === viewSnapshot.nodeId;
+    if (sameView) return;
+
+    // 상세보기를 닫는 것뿐이면 새 기록을 쌓지 않고 현재 기록만 갱신합니다.
+    const isClosingInspector =
+      current?.nas === true &&
+      current.workspaceId === viewSnapshot.workspaceId &&
+      current.nav === viewSnapshot.nav &&
+      current.folderId === viewSnapshot.folderId &&
+      Boolean(current.nodeId) &&
+      viewSnapshot.nodeId === null;
+
+    // 첫 진입 · 워크스페이스 교체 · 공유 링크 정리에서는 기준 상태를 replace로 맞춥니다.
+    if (!current?.nas || current.workspaceId !== viewSnapshot.workspaceId || isClosingInspector) {
+      window.history.replaceState(viewSnapshot, '');
+      return;
+    }
+    window.history.pushState(viewSnapshot, '');
+  }, [viewSnapshot]);
+
+  // 폰의 뒤로가기: 앱 안에서 만들어진 기록이면 화면을 되돌리고, 아니면 사이트를 벗어납니다.
+  useEffect(() => {
+    const handlePopState = (event: PopStateEvent) => {
+      const state = event.state as NasHistoryState | null;
+      if (!state || state.nas !== true) return;
+      setActiveNav(state.nav);
+      setCurrentFolderId(state.folderId);
+      setSelectedNodeId(state.nodeId);
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  const counts = useMemo(() => {
+    let allFiles = 0;
+    let starred = 0;
+    let trash = 0;
+    for (const n of nodes) {
+      if (n.isTrashed) {
+        trash++;
+      } else {
+        if (n.type === 'file') allFiles++;
+        if (n.isStarred) starred++;
+      }
+    }
+    return {
+      allFiles,
+      starred,
+      trash,
+      shares: shares.filter((s) => s.active).length,
+    };
+  }, [nodes, shares]);
+
+  const storageEngine = useMemo<StorageEngine>(
+    () =>
+      isOneDriveStorageConfig(githubConfig)
+        ? 'onedrive'
+        : isR2StorageConfig(githubConfig)
+          ? 'r2'
+          : githubConfig
+            ? 'github'
+            : 'firebase_inline',
+    [githubConfig]
+  );
+
+  // OneDrive 모드일 때 실제 드라이브 용량(전체/사용/남음)을 Worker에서 가져옵니다(참고 표시용).
+  useEffect(() => {
+    if (storageEngine !== 'onedrive' || !githubConfig) {
+      setOneDriveQuota(null);
+      return;
+    }
+    let cancelled = false;
+    const view = readOneDriveConfig(githubConfig);
+    fetchOneDriveStatus(view.workerUrl)
+      .then((status) => {
+        if (!cancelled && status.connected && status.quota) setOneDriveQuota(status.quota);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [storageEngine, githubConfig]);
+
+  // 저장소 사용량 상태 (상단·사이드바·설정 화면 공통)
+  //   · R2      : 워크스페이스 R2 파일 합계 / 9GB 안전 상한
+  //   · OneDrive: 워크스페이스 OneDrive 파일 합계 / 100GB 저장 상한 (실제 드라이브 잔여는 참고 표시)
+  const storageUsage = useMemo(() => {
+    if (storageEngine === 'onedrive') {
+      const state = oneDriveQuotaState(oneDriveUsageBytes(nodes), 0);
+      return { ...state, oneDriveDriveQuota: oneDriveQuota };
+    }
+    const usedBytes = r2UsageBytes(nodes);
+    return r2QuotaState(usedBytes, 0);
+  }, [nodes, storageEngine, oneDriveQuota]);
+
+  // 폴더 크기(하위 전체 합계) — 목록·격자와 상세 패널이 같은 값을 씁니다.
+  const folderStats = useMemo(
+    () => buildFolderStats(nodes, activeNav === 'trash'),
+    [nodes, activeNav]
+  );
+
+  // 휴지통 30일 자동 삭제: 워크스페이스를 열 때 / 휴지통에 들어갈 때 한 번 검사합니다.
+  const nodesRef = useRef<NasNode[]>([]);
+  nodesRef.current = nodes;
+  const purgeCheckedRef = useRef<{ workspaceId: string; at: number } | null>(null);
+
+  useEffect(() => {
+    if (!authReady || !uid || !user || !workspace || nodesLoading) return;
+    const last = purgeCheckedRef.current;
+    const now = Date.now();
+    if (last && last.workspaceId === workspace.id && now - last.at < 30_000) return;
+    purgeCheckedRef.current = { workspaceId: workspace.id, at: now };
+
+    const snapshot = nodesRef.current;
+    const expired = snapshot.filter((node) => node.isTrashed && isTrashExpired(node, now));
+    if (expired.length === 0) return;
+
+    void (async () => {
+      try {
+        const result = await purgeExpiredTrash(workspace.id, snapshot, githubConfig, user, now);
+        if (result.deleted > 0) {
+          showToast(`휴지통에서 30일이 지난 항목 ${result.deleted}개를 자동 삭제했습니다.`);
+        } else if (result.failed > 0) {
+          showToast(`휴지통 자동 삭제 ${result.failed}건이 실패했습니다.`, 'error');
+        }
+      } catch (err) {
+        console.warn('Trash auto purge failed:', err);
+      }
+    })();
+  }, [authReady, uid, user, workspace, nodesLoading, activeNav, githubConfig]);
+
+  // Handlers
+  const handleUploadFiles = async (fileList: FileList | File[], options?: UploadOptions) => {
+    if (!user || !activeWorkspaceId) return;
+    const files = Array.from(fileList);
+    if (files.length === 0) return;
+    const preserveOriginal = Boolean(options?.preserveOriginal);
+
+    const targetFolder =
+      options?.targetFolderId || (activeNav === 'drive' ? currentFolderId : 'root');
+    const engine: StorageEngine = isOneDriveStorageConfig(githubConfig)
+      ? 'onedrive'
+      : isR2StorageConfig(githubConfig)
+        ? 'r2'
+        : githubConfig
+          ? 'github'
+          : 'firebase_inline';
+
+    const newTasks: UploadTask[] = files.map((file) => ({
+      id: generateSafeId('up'),
+      fileName: file.name,
+      size: file.size,
+      status: 'pending',
+      progress: 0,
+      provider: engine,
+    }));
+
+    // 이미 진행 중인 업로드가 있으면 그 항목은 유지하고, 끝난 이전 목록은 정리합니다.
+    setUploadTasks((prev) => {
+      const stillActive = prev.filter(
+        (task) => task.status === 'pending' || task.status === 'compressing' || task.status === 'uploading'
+      );
+      return [...stillActive, ...newTasks].slice(0, 200);
+    });
+
+    const updateTask = (taskId: string, patch: Partial<UploadTask>) =>
+      setUploadTasks((prev) =>
+        prev.map((task) => (task.id === taskId ? { ...task, ...patch } : task))
+      );
+
+    // 1) 원본 화질 옵션이 꺼져 있으면 사진을 먼저 자동 압축합니다.
+    //    9GB/100GB 상한 검사와 업로드는 압축된 실제 크기를 기준으로 합니다.
+    const preparedFiles: File[] = [];
+    for (let i = 0; i < files.length; i++) {
+      const originalFile = files[i];
+      const taskId = newTasks[i].id;
+      let readyFile = originalFile;
+
+      if (!preserveOriginal && isCompressibleImage(originalFile)) {
+        updateTask(taskId, { status: 'compressing', progress: 3 });
+        try {
+          const result = await compressImageForUpload(originalFile);
+          readyFile = result.file;
+          if (result.compressed) {
+            updateTask(taskId, {
+              fileName: result.file.name,
+              originalName: originalFile.name,
+              originalSize: result.originalSize,
+              size: result.file.size,
+              compressed: true,
+              originalDimensions: `${result.originalWidth}×${result.originalHeight}`,
+              finalDimensions: `${result.width}×${result.height}`,
+              progress: 0,
+            });
+          }
+        } catch (compressErr) {
+          console.warn('Image compression skipped:', originalFile.name, compressErr);
+        }
+        updateTask(taskId, { status: 'pending', progress: 0 });
+      }
+      preparedFiles.push(readyFile);
+    }
+
+    // 2) 저장 상한 검사 (압축된 실제 크기 기준으로 초과분을 막습니다)
+    if (engine === 'r2' || engine === 'onedrive') {
+      const incomingBytes = preparedFiles.reduce((sum, file) => sum + file.size, 0);
+      try {
+        if (engine === 'r2') assertR2Quota(nodes, incomingBytes);
+        else assertOneDriveQuota(nodes, incomingBytes);
+      } catch (quotaErr) {
+        const msg = quotaErr instanceof Error ? quotaErr.message : '저장 용량 상한 초과';
+        showToast(msg, 'error');
+        setUploadTasks((prev) =>
+          prev.map((task) =>
+            newTasks.some((created) => created.id === task.id) && task.status !== 'done'
+              ? { ...task, status: 'error', progress: 100, errorMessage: msg }
+              : task
+          )
+        );
+        return;
+      }
+    }
+
+    // 3) 순차 업로드 + 진행률 갱신 (전용 업로드 화면이 uploadTasks를 실시간으로 그립니다)
+    for (let i = 0; i < preparedFiles.length; i++) {
+      const file = preparedFiles[i];
+      const taskId = newTasks[i].id;
+      updateTask(taskId, { status: 'uploading', progress: 2 });
+      try {
+        await uploadNasFile(activeWorkspaceId, targetFolder, file, user, githubConfig, (percent) => {
+          updateTask(taskId, { progress: Math.max(2, Math.min(99, Math.round(percent))) });
+        });
+        updateTask(taskId, { status: 'done', progress: 100 });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '업로드 실패';
+        updateTask(taskId, { status: 'error', progress: 100, errorMessage: msg });
+      }
+    }
+  };
+
+  /** 휴지통 비우기: 모든 항목을 즉시 영구 삭제합니다. */
+  const handleEmptyTrash = async () => {
+    if (!user || !workspace) return;
+    const result = await emptyTrash(workspace.id, nodes, githubConfig, user);
+    if (selectedNodeId) setSelectedNodeId(null);
+    if (result.deleted > 0) {
+      showToast(`휴지통을 비웠습니다 (${result.deleted}개 항목 영구 삭제).`);
+    }
+    if (result.failed > 0) {
+      showToast(`휴지통 항목 ${result.failed}개를 지우지 못했습니다. 잠시 후 다시 시도해 주세요.`, 'error');
+    }
+  };
+
+  /** 진행 중인 다운로드(단일 파일 · 여러 파일 · ZIP)를 취소합니다. */
+  const handleCancelDownload = () => {
+    downloadAbortRef.current?.abort();
+  };
+
+  /** 폴더 통째로 / 선택 항목을 ZIP 하나로 묶어 내려받습니다. */
+  const runZipDownload = async (roots: NasNode[], zipFileName: string) => {
+    if (!activeWorkspaceId || roots.length === 0) return;
+    const safeName = zipFileName.endsWith('.zip') ? zipFileName : `${zipFileName}.zip`;
+    // 이전 다운로드가 남아 있으면 먼저 취소하고 새 요청을 시작합니다.
+    downloadAbortRef.current?.abort();
+    const controller = new AbortController();
+    downloadAbortRef.current = controller;
+    setDownloadJob({
+      title: safeName,
+      phase: 'preparing',
+      totalFiles: 0,
+      fetchedFiles: 0,
+      currentName: '',
+      percent: 0,
+      failures: [],
+      mode: 'zip',
+    });
+
+    let lastPaint = 0;
+    try {
+      const result = await downloadNodesAsZip({
+        workspaceId: activeWorkspaceId,
+        githubConfig,
+        roots,
+        allNodes: nodes,
+        zipFileName: safeName,
+        signal: controller.signal,
+        onProgress: (state) => {
+          const now = Date.now();
+          if (state.phase !== 'done' && now - lastPaint < 120) return;
+          lastPaint = now;
+          setDownloadJob((prev) => (prev ? { ...prev, ...state } : prev));
+        },
+      });
+      setDownloadJob((prev) =>
+        prev
+          ? {
+              ...prev,
+              phase: 'done',
+              percent: 100,
+              currentName: '',
+              failures: result.failures,
+              fileCount: result.fileCount,
+              zipBytes: result.zipBytes,
+            }
+          : prev
+      );
+      if (result.failures.length > 0) {
+        showToast(`ZIP에 담지 못한 파일이 ${result.failures.length}개 있습니다.`, 'error');
+      }
+    } catch (err) {
+      if (controller.signal.aborted || isAbortError(err)) {
+        setDownloadJob(null);
+        showToast('다운로드를 취소했습니다.');
+        return;
+      }
+      const message = err instanceof Error ? err.message : 'ZIP 다운로드 실패';
+      setDownloadJob((prev) => (prev ? { ...prev, error: message } : prev));
+      showToast(message, 'error');
+    } finally {
+      if (downloadAbortRef.current === controller) downloadAbortRef.current = null;
+    }
+  };
+
+  /** 여러 파일을 압축 없이 파일별로 순서대로 바로 저장합니다. (「하나씩 바로 받기」) */
+  const runMultiFileDownload = async (targets: NasNode[]) => {
+    if (!activeWorkspaceId || targets.length === 0) return;
+    const files = targets.filter((node) => node.type === 'file');
+    if (files.length === 0) return;
+    const totalFiles = files.length;
+
+    downloadAbortRef.current?.abort();
+    const controller = new AbortController();
+    downloadAbortRef.current = controller;
+    const { signal } = controller;
+
+    setDownloadJob({
+      title: `선택한 파일 ${totalFiles}개 · 하나씩 바로 받기`,
+      phase: 'preparing',
+      totalFiles,
+      fetchedFiles: 0,
+      currentName: files[0]?.name ?? '',
+      percent: 0,
+      failures: [],
+      mode: 'multi',
+      fileCount: 0,
+      loadedBytes: 0,
+      totalBytes: Math.max(0, Number(files[0]?.size) || 0),
+    });
+
+    const failures: string[] = [];
+    let savedCount = 0;
+    let lastPaint = 0;
+
+    const triggerSave = (blob: Blob, name: string) => {
+      const objectUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = objectUrl;
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 15000);
+    };
+
+    try {
+      for (let i = 0; i < files.length; i += 1) {
+        if (signal.aborted) throw createAbortError();
+        const node = files[i];
+        setDownloadJob((prev) =>
+          prev
+            ? {
+                ...prev,
+                phase: 'fetching',
+                fetchedFiles: i,
+                currentName: node.name,
+                loadedBytes: 0,
+                totalBytes: Math.max(0, Number(node.size) || 0),
+                percent: Math.round((i / totalFiles) * 100),
+                failures: [...failures],
+              }
+            : prev
+        );
+        lastPaint = 0;
+
+        try {
+          if (node.storageProvider === 'external_link') {
+            throw new Error('외부 링크 항목은 하나씩 바로 받기를 지원하지 않습니다. ZIP으로 묶어 받으면 .url 파일로 저장됩니다.');
+          }
+          const { blob, objectUrl } = await fetchFileContent(activeWorkspaceId, node, githubConfig, {
+            signal,
+            onProgress: (loaded, total) => {
+              const now = Date.now();
+              if (now - lastPaint < 100) return;
+              lastPaint = now;
+              setDownloadJob((prev) => {
+                if (!prev) return prev;
+                const currentTotal = total > 0 ? total : Math.max(0, Number(node.size) || 0);
+                return {
+                  ...prev,
+                  phase: 'fetching',
+                  loadedBytes: loaded,
+                  totalBytes: currentTotal,
+                  percent: Math.min(
+                    99,
+                    Math.round(((i + (currentTotal > 0 ? Math.min(1, loaded / currentTotal) : 0)) / totalFiles) * 100)
+                  ),
+                };
+              });
+            },
+          });
+          if (signal.aborted) {
+            URL.revokeObjectURL(objectUrl);
+            throw createAbortError();
+          }
+
+          // 받은 Blob을 브라우저 다운로드로 즉시 저장합니다. (fetchFileContent의 objectUrl은 미리보기용이므로 따로 정리)
+          URL.revokeObjectURL(objectUrl);
+          triggerSave(blob, node.name);
+          savedCount += 1;
+        } catch (err) {
+          if (signal.aborted || isAbortError(err)) throw createAbortError();
+          const message = err instanceof Error ? err.message : String(err);
+          failures.push(`${node.name} — ${message}`);
+        }
+
+        if (signal.aborted) throw createAbortError();
+        setDownloadJob((prev) =>
+          prev
+            ? {
+                ...prev,
+                fetchedFiles: i + 1,
+                fileCount: savedCount,
+                percent: Math.min(99, Math.round(((i + 1) / totalFiles) * 100)),
+                failures: [...failures],
+              }
+            : prev
+        );
+
+        // 브라우저가 연속 저장을 누락하지 않도록 파일 사이에 짧은 간격을 둡니다.
+        if (i < files.length - 1) {
+          await waitWithSignal(250, signal);
+        }
+      }
+
+      if (signal.aborted) throw createAbortError();
+      setDownloadJob((prev) =>
+        prev
+          ? {
+              ...prev,
+              phase: 'done',
+              percent: 100,
+              fetchedFiles: totalFiles,
+              currentName: '',
+              fileCount: savedCount,
+              failures: [...failures],
+            }
+          : prev
+      );
+      if (failures.length > 0) {
+        showToast(`저장하지 못한 파일이 ${failures.length}개 있습니다.`, 'error');
+      }
+    } catch (err) {
+      if (signal.aborted || isAbortError(err)) {
+        setDownloadJob(null);
+        showToast('다운로드를 취소했습니다.');
+        return;
+      }
+      const message = err instanceof Error ? err.message : '다운로드 실패';
+      setDownloadJob((prev) => (prev ? { ...prev, error: message } : prev));
+      showToast(message, 'error');
+    } finally {
+      if (downloadAbortRef.current === controller) downloadAbortRef.current = null;
+    }
+  };
+
+  /** 여러 개 선택 후 다운로드: 파일 1개면 바로, 파일 2개 이상은 받는 방식을 물어보고, 폴더가 섞이면 바로 ZIP으로 묶습니다. */
+  const handleDownloadSelection = (targets: NasNode[]) => {
+    if (targets.length === 0) return;
+    if (targets.length === 1 && targets[0].type === 'file') {
+      void handleDownloadNode(targets[0]);
+      return;
+    }
+    if (targets.length === 1) {
+      void runZipDownload(targets, `${safeZipSegment(targets[0].name)}.zip`);
+      return;
+    }
+    // 파일만 2개 이상이면 「하나씩 바로 받기 / ZIP으로 묶어 받기」를 고르게 합니다.
+    if (targets.every((node) => node.type === 'file')) {
+      setMultiDownloadChoice(targets);
+      return;
+    }
+    // 폴더가 1개라도 섞여 있으면 폴더째 개별 저장이 안 되므로 바로 ZIP으로 묶습니다.
+    void runZipDownload(targets, `밤-선택파일-${todayStamp()}.zip`);
+  };
+
+  /** 선택 항목을 한 번에 휴지통으로 보내거나 복원합니다. (상위 폴더를 고르면 하위 항목은 함께 처리) */
+  const handleBulkTrashOrRestore = async (targets: NasNode[], toTrash: boolean) => {
+    if (!user || !workspace || targets.length === 0) return { ok: 0, failed: 0 };
+    const tops = pickOutermost(
+      targets.filter((node) => (toTrash ? !node.isTrashed : node.isTrashed)),
+      nodes
+    );
+    let ok = 0;
+    let failed = 0;
+    for (const node of tops) {
+      try {
+        await trashOrRestoreNode(workspace.id, node, toTrash, user);
+        ok += 1;
+        if (selectedNodeId === node.id) setSelectedNodeId(null);
+      } catch (err) {
+        failed += 1;
+        console.warn('Bulk trash/restore failed:', node.id, node.name, err);
+      }
+    }
+    if (ok > 0) {
+      showToast(
+        toTrash
+          ? `${ok}개 항목을 휴지통으로 이동했습니다.`
+          : `${ok}개 항목을 복원했습니다.`
+      );
+    }
+    if (failed > 0) {
+      showToast(`${failed}개 항목을 처리하지 못했습니다.`, 'error');
+    }
+    return { ok, failed };
+  };
+
+  /** 선택 항목을 한 번에 영구 삭제합니다. (권한이 없는 항목은 건너뜁니다) */
+  const handleBulkPermanentDelete = async (targets: NasNode[]) => {
+    if (!user || !workspace || targets.length === 0) {
+      return { ok: 0, failed: 0, skipped: 0 };
+    }
+    const isAdmin = canAdminWorkspace(currentRole);
+    const canEdit = canEditWorkspace(currentRole);
+    const allowed = targets.filter(
+      (node) => isAdmin || (canEdit && node.createdBy === user.uid)
+    );
+    const skipped = targets.length - allowed.length;
+    const tops = pickOutermost(allowed, nodes);
+    let ok = 0;
+    let failed = 0;
+    for (const node of tops) {
+      try {
+        await permanentlyDeleteNode(workspace.id, node, githubConfig, user, { allNodes: nodes });
+        ok += 1;
+        if (selectedNodeId === node.id) setSelectedNodeId(null);
+      } catch (err) {
+        failed += 1;
+        console.warn('Bulk permanent delete failed:', node.id, node.name, err);
+      }
+    }
+    if (ok > 0) showToast(`${ok}개 항목을 영구 삭제했습니다.`);
+    if (failed > 0) showToast(`${failed}개 항목을 지우지 못했습니다.`, 'error');
+    if (skipped > 0 && failed === 0) {
+      showToast(`${skipped}개 항목은 권한이 없어 건너뛰었습니다.`, 'error');
+    }
+    return { ok, failed, skipped };
+  };
+
+  /** 선택한 파일·폴더를 다른 폴더(또는 최상위)로 옮깁니다. */
+  const handleMoveNodes = async (targets: NasNode[], targetParentId: string) => {
+    if (!user || !workspace || targets.length === 0) return;
+    const result = await moveNasNodes(
+      workspace.id,
+      targets.map((node) => node.id),
+      targetParentId,
+      user,
+      nodes
+    );
+    const targetName =
+      targetParentId === 'root'
+        ? '전체 파일'
+        : nodes.find((node) => node.id === targetParentId)?.name ?? '폴더';
+
+    if (result.moved > 0) {
+      showToast(`${result.moved}개 항목을 '${targetName}'(으)로 이동했습니다.`);
+    } else if (result.skipped > 0) {
+      showToast('이미 그 폴더에 있거나 옮길 수 없는 항목입니다.', 'error');
+    }
+    if (result.failed > 0) {
+      showToast(`${result.failed}개 항목을 이동하지 못했습니다.`, 'error');
+    }
+    if (result.moved > 0 && selectedNodeId && targets.some((node) => node.id === selectedNodeId)) {
+      setSelectedNodeId(null);
+    }
+  };
+
+  const handleDownloadNode = async (node: NasNode) => {
+    if (!activeWorkspaceId) return;
+    if (node.type === 'folder') {
+      // 폴더는 통째로 ZIP으로 묶어서 내려받습니다.
+      await runZipDownload([node], `${safeZipSegment(node.name)}.zip`);
+      return;
+    }
+    if (node.storageProvider === 'external_link') {
+      const a = document.createElement('a');
+      a.href = node.externalUrl;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.click();
+      return;
+    }
+
+    // 단일 파일도 진행 창(DownloadProgressOverlay)을 띄우고 진행률·취소를 지원합니다.
+    downloadAbortRef.current?.abort();
+    const controller = new AbortController();
+    downloadAbortRef.current = controller;
+    const { signal } = controller;
+    const expectedTotal = Math.max(0, Number(node.size) || 0);
+    setDownloadJob({
+      title: node.name,
+      phase: 'preparing',
+      totalFiles: 1,
+      fetchedFiles: 0,
+      currentName: node.name,
+      percent: 0,
+      failures: [],
+      mode: 'single',
+      loadedBytes: 0,
+      totalBytes: expectedTotal,
+    });
+
+    let lastPaint = 0;
+    try {
+      const { blob, objectUrl } = await fetchFileContent(activeWorkspaceId, node, githubConfig, {
+        signal,
+        onProgress: (loaded, total) => {
+          const now = Date.now();
+          const effectiveTotal = total > 0 ? total : expectedTotal;
+          const isFinal = effectiveTotal > 0 && loaded >= effectiveTotal;
+          if (!isFinal && now - lastPaint < 100) return;
+          lastPaint = now;
+          setDownloadJob((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  phase: 'fetching',
+                  loadedBytes: loaded,
+                  totalBytes: effectiveTotal,
+                  percent:
+                    effectiveTotal > 0
+                      ? Math.min(99, Math.round((loaded / effectiveTotal) * 100))
+                      : prev.percent,
+                }
+              : prev
+          );
+        },
+      });
+      if (signal.aborted) {
+        URL.revokeObjectURL(objectUrl);
+        throw createAbortError();
+      }
+
+      const a = document.createElement('a');
+      a.href = objectUrl;
+      a.download = node.name;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 15000);
+
+      setDownloadJob((prev) =>
+        prev
+          ? {
+              ...prev,
+              phase: 'done',
+              percent: 100,
+              fetchedFiles: 1,
+              currentName: '',
+              loadedBytes: blob.size,
+              totalBytes: prev.totalBytes && prev.totalBytes > 0 ? prev.totalBytes : blob.size,
+            }
+          : prev
+      );
+    } catch (err) {
+      if (signal.aborted || isAbortError(err)) {
+        setDownloadJob(null);
+        showToast('다운로드를 취소했습니다.');
+        return;
+      }
+      const message = err instanceof Error ? err.message : '다운로드 실패';
+      setDownloadJob((prev) => (prev ? { ...prev, error: message } : prev));
+      showToast(message, 'error');
+    } finally {
+      if (downloadAbortRef.current === controller) downloadAbortRef.current = null;
+    }
+  };
+
+  const handleDownloadIncomingShare = async () => {
+    if (!incomingShare) return;
+    try {
+      const nodeSnap = await getDoc(
+        doc(db, 'workspaces', incomingShare.workspaceId, 'nodes', incomingShare.nodeId)
+      );
+      if (!nodeSnap.exists()) {
+        showToast('원본 파일을 찾을 수 없습니다.', 'error');
+        return;
+      }
+      const nodeData = nodeSnap.data() as NasNode;
+      let gh: GitHubStorageConfig | null = null;
+      if (nodeData.storageProvider === 'github') {
+        const ghSnap = await getDoc(
+          doc(db, 'workspaces', incomingShare.workspaceId, 'storageConfig', 'github')
+        );
+        gh = ghSnap.exists() ? (ghSnap.data() as GitHubStorageConfig) : null;
+      }
+      const { objectUrl } = await fetchFileContent(incomingShare.workspaceId, nodeData, gh);
+      const a = document.createElement('a');
+      a.href = objectUrl;
+      a.download = nodeData.name;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 10000);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '공유 파일 다운로드 실패', 'error');
+    }
+  };
+
+  // 차단 안내 화면 시뮬레이션 (?preview=denied) — 로그아웃 상태에서 안내 문구만 미리 보여 줌 (데이터 접근 없음)
+  const devDeniedPreview =
+    new URLSearchParams(window.location.search).get('preview') === 'denied';
+
+  // Boot loading
+  if (!authReady) {
+    return (
+      <div className="min-h-screen bg-[#faf8ff] flex items-center justify-center gap-2.5 text-sm text-violet-700">
+        <Loader2 className="w-4 h-4 animate-spin text-violet-500" />
+        밤 연결 중...
+      </div>
+    );
+  }
+
+  // Unauthenticated (또는 허용되지 않아 로그아웃된 계정)
+  if (!user) {
+    return <LoginView deniedEmail={deniedEmail ?? (devDeniedPreview ? 'other.user@gmail.com' : null)} />;
+  }
+
+  // 잠금 이중 확인 — 로그인 상태라도 허용 계정이 아니면 데이터를 전혀 읽지 않습니다.
+  if (!allowedUser) {
+    return (
+      <div className="min-h-screen bg-[#faf8ff] flex items-center justify-center p-6">
+        <div className="w-full max-w-sm bg-white border border-rose-200 rounded-2xl px-6 py-8 text-center shadow-sm">
+          <ShieldAlert className="w-8 h-8 text-rose-500 mx-auto" />
+          <h1 className="mt-3 text-lg font-bold text-slate-900">{BAM_DENIED_MESSAGE}</h1>
+          <p className="mt-2 text-xs text-slate-600 leading-relaxed">
+            밤은 도범님 계정으로만 로그인할 수 있습니다. 데이터는 불러오지 않았습니다.
+          </p>
+          <button
+            type="button"
+            onClick={() => void signOutUser()}
+            className="mt-5 px-4 py-2 text-xs font-semibold text-white bg-violet-600 hover:bg-violet-700 rounded-lg"
+          >
+            로그아웃
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // 개인 저장소 준비 오류
+  if (bootError) {
+    return (
+      <div className="min-h-screen bg-[#faf8ff] flex items-center justify-center p-6">
+        <div className="w-full max-w-md bg-white border border-rose-200 rounded-2xl px-6 py-8 text-center shadow-sm">
+          <ShieldAlert className="w-8 h-8 text-rose-500 mx-auto" />
+          <h1 className="mt-3 text-lg font-bold text-slate-900">밤 저장소를 준비하지 못했습니다</h1>
+          <p className="mt-2 text-xs text-slate-600 break-words">{bootError}</p>
+          <div className="mt-5 flex items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="px-4 py-2 text-xs font-semibold text-white bg-violet-600 hover:bg-violet-700 rounded-lg"
+            >
+              다시 시도
+            </button>
+            <button
+              type="button"
+              onClick={() => void signOutUser()}
+              className="px-4 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg"
+            >
+              로그아웃
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // 개인 워크스페이스 준비 중
+  if (!activeWorkspaceId) {
+    return (
+      <div className="min-h-screen bg-[#faf8ff] flex items-center justify-center gap-2.5 text-sm text-violet-700">
+        <Loader2 className="w-4 h-4 animate-spin text-violet-500" />
+        밤 저장소 준비 중...
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-[#faf8ff] text-slate-900 flex">
+      <Sidebar
+        user={user}
+        activeWorkspace={workspace}
+        activeNav={activeNav}
+        onSelectNav={(nav) => {
+          setActiveNav(nav);
+          if (nav !== 'drive') setSelectedNodeId(null);
+        }}
+        onSignOut={() => void signOutUser()}
+        counts={counts}
+        storageEngine={storageEngine}
+        storageUsage={storageUsage}
+        mobileOpen={mobileMenuOpen}
+        onCloseMobile={() => setMobileMenuOpen(false)}
+      />
+
+      <div className="flex-1 flex flex-col min-w-0 h-screen overflow-hidden">
+        {/* Mobile Top Header */}
+        <header className="lg:hidden h-14 px-4 bg-white border-b border-violet-100 flex items-center justify-between gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(true)}
+            aria-label="메뉴 열기"
+            className="p-2 -ml-2 text-violet-700 hover:text-violet-950 rounded-md shrink-0"
+          >
+            <Menu className="w-5 h-5" />
+          </button>
+          <span className="min-w-0 flex-1 flex items-center justify-center gap-1.5 text-base font-extrabold text-violet-950">
+            <img
+              src={BAM_LOGO_URL}
+              alt=""
+              aria-hidden="true"
+              className="w-6 h-6 rounded-md shrink-0 shadow-sm shadow-violet-200"
+            />
+            <span className="min-w-0 truncate">밤</span>
+          </span>
+          <InstallAppButton variant="mobile" />
+        </header>
+
+        {/* Main Workspace Split (Content + Inspector Drawer) */}
+        <div className="flex-1 flex min-h-0 overflow-hidden">
+          {workspace ? (
+            <>
+              {(activeNav === 'drive' ||
+                activeNav === 'recent' ||
+                activeNav === 'starred' ||
+                activeNav === 'trash') && (
+                <FileExplorer
+                  mode={activeNav}
+                  nodes={nodes}
+                  loading={nodesLoading}
+                  currentFolderId={currentFolderId}
+                  workspaceId={workspace.id}
+                  githubConfig={githubConfig}
+                  onChangeFolder={(folderId) => {
+                    setCurrentFolderId(folderId);
+                    setSelectedNodeId(null);
+                  }}
+                  selectedNodeId={selectedNodeId}
+                  onSelectNode={(node) => setSelectedNodeId(node.id)}
+                  currentRole={currentRole}
+                  currentUserId={user.uid}
+                  githubConnected={workspace.githubConnected}
+                  storageEngine={storageEngine}
+                  storageUsage={storageUsage}
+                  onUploadFiles={handleUploadFiles}
+                  onEmptyTrash={handleEmptyTrash}
+                  onCreateFolder={async (name) => {
+                    const parentId = activeNav === 'drive' ? currentFolderId : 'root';
+                    const folderId = await createFolder(workspace.id, parentId, name, user);
+                    showToast(`'${name}' 폴더가 생성되었습니다.`);
+                    return folderId;
+                  }}
+                  onAddExternalLink={async (name, url, desc) => {
+                    await addExternalLinkNode(workspace.id, currentFolderId, name, url, desc, user);
+                    showToast(`'${name}' 외부 링크가 등록되었습니다.`);
+                  }}
+                  onToggleStar={async (node) => {
+                    await toggleStarNode(workspace.id, node.id, !node.isStarred, user);
+                  }}
+                  onTrashOrRestore={async (node, toTrash) => {
+                    await trashOrRestoreNode(workspace.id, node, toTrash, user);
+                    if (selectedNodeId === node.id) setSelectedNodeId(null);
+                    showToast(
+                      toTrash
+                        ? `'${node.name}'을(를) 휴지통으로 이동했습니다.`
+                        : `'${node.name}'을(를) 복원했습니다.`
+                    );
+                  }}
+                  onPermanentDelete={async (node) => {
+                    try {
+                      await permanentlyDeleteNode(workspace.id, node, githubConfig, user, {
+                        allNodes: nodes,
+                      });
+                      if (selectedNodeId === node.id) setSelectedNodeId(null);
+                      showToast(`'${node.name}'을(를) 영구 삭제했습니다.`);
+                    } catch (err) {
+                      showToast(err instanceof Error ? err.message : '영구 삭제 실패', 'error');
+                    }
+                  }}
+                  onRenameOrMove={async (node, newName, newParentId) => {
+                    await updateNasNodeMeta(
+                      workspace.id,
+                      node.id,
+                      { name: newName, parentId: newParentId },
+                      user
+                    );
+                    showToast('항목 정보가 수정되었습니다.');
+                  }}
+                  onDownloadNode={handleDownloadNode}
+                  onDownloadSelection={handleDownloadSelection}
+                  onBulkTrashOrRestore={handleBulkTrashOrRestore}
+                  onBulkPermanentDelete={handleBulkPermanentDelete}
+                  onMoveNodes={handleMoveNodes}
+                  onOpenStorageSetup={() => setActiveNav('storage')}
+                />
+              )}
+
+              {activeNav === 'shares' && (
+                <ShareLinksView
+                  workspaceId={workspace.id}
+                  shares={shares}
+                  currentRole={currentRole}
+                  currentUserId={user.uid}
+                  onToast={showToast}
+                />
+              )}
+
+              {activeNav === 'storage' && (
+                <StorageSettingsView
+                  workspace={workspace}
+                  user={user}
+                  currentRole={currentRole}
+                  githubConfig={githubConfig}
+                  nodes={nodes}
+                  activities={activities}
+                  onToast={showToast}
+                />
+              )}
+
+              {selectedNode &&
+                (activeNav === 'drive' ||
+                  activeNav === 'recent' ||
+                  activeNav === 'starred' ||
+                  activeNav === 'trash') && (
+                  <FileInspectorDrawer
+                    workspaceId={workspace.id}
+                    node={selectedNode}
+                    folderStats={folderStats.get(selectedNode.id)}
+                    user={user}
+                    currentRole={currentRole}
+                    githubConfig={githubConfig}
+                    onClose={() => setSelectedNodeId(null)}
+                    onToggleStar={(n) => void toggleStarNode(workspace.id, n.id, !n.isStarred, user)}
+                    onDownload={handleDownloadNode}
+                    onRequestMove={(n) => setDrawerMoveTargets([n])}
+                    onToast={showToast}
+                  />
+                )}
+            </>
+          ) : (
+            <div className="flex-1 flex items-center justify-center p-6 text-sm text-slate-500">
+              밤 저장소를 불러오는 중입니다...
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* 상세보기에서 연 「폴더 이동」 창 */}
+      {drawerMoveTargets && drawerMoveTargets.length > 0 && (
+        <MoveNodesModal
+          nodes={nodes}
+          targets={drawerMoveTargets}
+          onClose={() => setDrawerMoveTargets(null)}
+          onMove={async (targetParentId) => {
+            await handleMoveNodes(drawerMoveTargets, targetParentId);
+            setDrawerMoveTargets(null);
+          }}
+        />
+      )}
+
+      {/* Incoming Share Link Modal */}
+      {incomingShare && (
+        <SharedLinkModal
+          share={incomingShare}
+          canDownloadDirectly={allowedUser}
+          onDownload={handleDownloadIncomingShare}
+          onClose={() => {
+            setIncomingShare(null);
+            window.history.replaceState({}, '', window.location.pathname);
+          }}
+        />
+      )}
+
+      {/* 업로드 전용 진행 화면 (업로드가 시작되면 전체 화면으로 표시) */}
+      {uploadTasks.length > 0 && (
+        <UploadProgressOverlay
+          tasks={uploadTasks}
+          storageLabel={
+            storageEngine === 'onedrive'
+              ? 'Microsoft OneDrive'
+              : storageEngine === 'r2'
+                ? 'Cloudflare R2'
+                : storageEngine === 'github'
+                  ? 'GitHub'
+                  : 'Firebase'
+          }
+          onClose={() => setUploadTasks([])}
+        />
+      )}
+
+      {/* 파일 2개 이상 선택 시 다운로드 방식 선택 창 (하나씩 바로 받기 / ZIP으로 묶어 받기) */}
+      {multiDownloadChoice && (
+        <MultiDownloadChoiceModal
+          targets={multiDownloadChoice}
+          onDownloadIndividually={() => {
+            const targets = multiDownloadChoice;
+            setMultiDownloadChoice(null);
+            void runMultiFileDownload(targets);
+          }}
+          onDownloadZip={() => {
+            const targets = multiDownloadChoice;
+            setMultiDownloadChoice(null);
+            void runZipDownload(targets, `밤-선택파일-${todayStamp()}.zip`);
+          }}
+          onClose={() => setMultiDownloadChoice(null)}
+        />
+      )}
+
+      {/* 다운로드 진행 화면 (단일 파일 · 여러 파일 순차 · 폴더/선택 항목 ZIP) */}
+      {downloadJob && (
+        <DownloadProgressOverlay
+          job={downloadJob}
+          onClose={() => setDownloadJob(null)}
+          onCancel={handleCancelDownload}
+        />
+      )}
+
+      {/* Toast Notification */}
+      {toast && (
+        <div
+          role="status"
+          className={`fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-lg shadow-lg text-xs font-medium flex items-center gap-3 max-w-md ${
+            toast.tone === 'error'
+              ? 'bg-red-700 text-white'
+              : 'bg-violet-950 text-white'
+          }`}
+        >
+          <span>{toast.message}</span>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            aria-label="알림 닫기"
+            className="text-white/70 hover:text-white shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <NasWorkspaceApp />
+    </ErrorBoundary>
+  );
+}

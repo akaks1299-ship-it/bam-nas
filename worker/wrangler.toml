@@ -1,0 +1,29 @@
+# Cloudflare Worker: 밤(Bam-NAS) 개인 전용 저장소 게이트웨이 (Microsoft OneDrive 전용)
+# 기존 경남회관 NAS Worker(teamvault-nas-r2)와 별개의 Worker로 배포합니다.
+#   name = "bam-nas-r2" → https://bam-nas-r2.akaks1299.workers.dev
+# 배포:  CLOUDFLARE_API_TOKEN=<Workers Scripts Edit 토큰> npx wrangler deploy
+# 시크릿: npx wrangler secret put MS_CLIENT_SECRET   (기존 Azure 앱 'TeamVault NAS OneDrive' 값)
+#
+# - ONEDRIVE_ROOT_FOLDER = "Bam-NAS" : 업로드 파일은 OneDrive 루트의 Bam-NAS 폴더 아래에만 저장됩니다.
+#   (기존 TeamVault-NAS 폴더는 건드리지 않습니다.)
+# - ONEDRIVE_KV 는 기존 Worker와 같은 네임스페이스를 바인딩해 이미 저장된 Microsoft refresh token
+#   (onedrive:refresh_token)을 그대로 재사용합니다. 새 OAuth 동의는 필요 없습니다.
+# - worker.js 의 BAM_ALLOWED_EMAIL 검사로 ckehqja@gmail.com 의 Firebase ID 토큰만 통과합니다.
+name = "bam-nas-r2"
+main = "worker.js"
+compatibility_date = "2025-06-01"
+workers_dev = true
+account_id = "5c014815bf13b6251304376fee7cdc35"
+
+[vars]
+R2_ACCOUNT_ID = "5c014815bf13b6251304376fee7cdc35"
+R2_BUCKET_NAME = "teamvault-nas"
+FIREBASE_PROJECT_ID = "brave-gate-dlhpf"
+ALLOWED_ORIGINS = "https://akaks1299-ship-it.github.io,http://localhost:3000,http://127.0.0.1:3000,http://localhost:4173,http://127.0.0.1:4173"
+MS_TENANT = "consumers"
+MS_CLIENT_ID = "d15ebecb-70f2-4609-ba69-f649773dbd5b"
+ONEDRIVE_ROOT_FOLDER = "Bam-NAS"
+
+[[kv_namespaces]]
+binding = "ONEDRIVE_KV"
+id = "300e23760d1b45789605c47f9e6df934"
