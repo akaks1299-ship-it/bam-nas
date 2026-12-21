@@ -3051,6 +3051,14 @@ export function LocalPcExplorer({
         내 PC 파일을 휴지통으로 보내면 여기에 모입니다.
       </p>
     </div>
+  ) : category !== 'all' ? (
+    <div className="bg-white border border-slate-200 rounded-xl py-16 px-6 text-center">
+      <Folder className="w-10 h-10 text-slate-300 mx-auto mb-3" />
+      <h3 className="text-sm font-semibold text-slate-900">선택한 유형의 파일이 없습니다</h3>
+      <p className="text-xs text-slate-500 mt-1.5">
+        다른 필터를 선택하거나 ‘전체’ 탭으로 돌아가세요.
+      </p>
+    </div>
   ) : (
     <div className="bg-white border border-slate-200 rounded-xl py-16 px-6 text-center">
       <Folder className="w-10 h-10 text-slate-300 mx-auto mb-3" />
