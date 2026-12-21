@@ -1,0 +1,51 @@
+@import "tailwindcss";
+@source "../src";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", "Noto Sans KR", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Plus Jakarta Sans", "Noto Sans KR", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+@utility no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* 모바일 길게 누르기에서 텍스트 선택·시스템 콜아웃(컨텍스트 팝업)이 드래그를 방해하지 않게 합니다. */
+  .nas-drag-item {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  /* 드래그 항목 안의 미리보기 이미지가 안드로이드 Chrome 롱프레스 '이미지 저장' 메뉴·기본 드래그를 일으키지 않게 합니다. */
+  .nas-drag-item img {
+    -webkit-user-drag: none;
+    -webkit-touch-callout: none;
+    pointer-events: none;
+  }
+
+  /* 드래그 핸들(⋮⋮): 터치에서 브라우저 스크롤·롱프레스 메뉴를 막아 0ms 즉시 드래그가 시작되게 합니다. */
+  .nas-drag-handle {
+    touch-action: none;
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+}
