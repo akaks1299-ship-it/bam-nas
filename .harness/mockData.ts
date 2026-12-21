@@ -127,6 +127,64 @@ export const oneDriveNodes = [
     githubSha: 'etag-plan',
     githubRepo: 'Bam-NAS',
   }),
+  // 휴지통 항목 — 수정일 내림차순 기본 정렬 확인용 (최근 수정이 맨 위: 방금 지운 메모 → 지난 회의록 → 작년 사진)
+  baseNode({
+    id: 'od-trash-old',
+    name: '작년 사진.jpg',
+    type: 'file',
+    isTrashed: true,
+    mimeType: 'image/jpeg',
+    size: 2_000_000,
+    storageProvider: 'github',
+    githubPath: 'onedrive://trash-old',
+    githubSha: 'etag-trash-old',
+    githubRepo: 'Bam-NAS',
+    createdAt: ts(NOW - 30 * 86400000),
+    updatedAt: ts(NOW - 10 * 86400000),
+  }),
+  baseNode({
+    id: 'od-trash-mid',
+    name: '지난 회의록.txt',
+    type: 'file',
+    isTrashed: true,
+    mimeType: 'text/plain',
+    size: 800,
+    storageProvider: 'github',
+    githubPath: 'onedrive://trash-mid',
+    githubSha: 'etag-trash-mid',
+    githubRepo: 'Bam-NAS',
+    createdAt: ts(NOW - 5 * 86400000),
+    updatedAt: ts(NOW - 2 * 86400000),
+  }),
+  baseNode({
+    id: 'od-trash-new',
+    name: '방금 지운 메모.txt',
+    type: 'file',
+    isTrashed: true,
+    mimeType: 'text/plain',
+    size: 120,
+    storageProvider: 'github',
+    githubPath: 'onedrive://trash-new',
+    githubSha: 'etag-trash-new',
+    githubRepo: 'Bam-NAS',
+    createdAt: ts(NOW - 86400000),
+    updatedAt: ts(NOW - 3600000),
+  }),
+];
+
+export interface MockTrashSeed {
+  name: string;
+  kind: 'folder' | 'file';
+  size: number;
+  original_path: string;
+  deleted_at: number;
+}
+
+const nowSecBase = Math.floor(NOW / 1000);
+export const localTrashSeed: MockTrashSeed[] = [
+  { name: '작년 사진.jpg', kind: 'file', size: 2_000_000, original_path: '여행 사진/작년 사진.jpg', deleted_at: nowSecBase - 10 * 86400 },
+  { name: '지난 회의록.txt', kind: 'file', size: 800, original_path: '문서/지난 회의록.txt', deleted_at: nowSecBase - 2 * 86400 },
+  { name: '방금 지운 메모.txt', kind: 'file', size: 120, original_path: '방금 지운 메모.txt', deleted_at: nowSecBase - 3600 },
 ];
 
 export interface MockLocalItem {
