@@ -16,6 +16,7 @@ import { formatBytes } from '../lib/validation';
 import { BAM_ONEDRIVE_ROOT_FOLDER, BAM_STORAGE_LIMIT_BYTES } from '../lib/bamConfig';
 import { InstallAppButton } from './InstallAppButton';
 import { StorageModeSwitch } from './StorageModeSwitch';
+import { APP_VERSION } from '../lib/version';
 
 interface SidebarProps {
   user: User;
@@ -377,6 +378,11 @@ export function Sidebar({
             <LogOut className="w-4 h-4" />
           </button>
         </div>
+      </div>
+
+      {/* 버전 표시 — 사이드바 맨 아래에만 (모바일 상단 헤더·브랜드 옆 금지) */}
+      <div className="px-4 pb-2 text-[11px] text-slate-400 text-right select-none">
+        버전 {APP_VERSION}
       </div>
     </aside>
   );

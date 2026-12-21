@@ -103,6 +103,16 @@ import {
 } from './lib/localServerApi';
 import { LocalPcExplorer, LocalPcOfflineCard } from './components/LocalPcExplorer';
 import { StorageModeSwitch } from './components/StorageModeSwitch';
+import {
+  isBamHistoryState,
+  markTraversalPending,
+  readBamHistoryState,
+  resetTraversalPending,
+  viewKeyOf,
+  writeBamHistory,
+  type BamHistoryState,
+} from './lib/appHistory';
+import { useHistoryOverlay } from './lib/historyOverlay';
 
 /** 취소 가능한 짧은 대기 (여러 파일을 순서대로 저장할 때 파일 사이 간격용) */
 function waitWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
@@ -134,15 +144,6 @@ interface ToastState {
   id: number;
   message: string;
   tone: 'default' | 'error';
-}
-
-/** 브라우저 히스토리에 쌓는 앱 화면 상태 (안드로이드 뒤로가기 연동) */
-interface NasHistoryState {
-  nas: true;
-  workspaceId: string;
-  nav: NavSection;
-  folderId: string;
-  nodeId: string | null;
 }
 
 function NasWorkspaceApp() {
@@ -349,7 +350,14 @@ function NasWorkspaceApp() {
 
     fetchSharedLinkDetail(ws, shareId)
       .then((detail) => {
-        if (detail) setIncomingShare(detail);
+        if (detail) {
+          // 주소창의 ?ws=..&share=.. 는 공유 모달을 여는 데만 쓰고 기준 기록에서는 지웁니다.
+          // (history.state 는 유지해 뒤로 가기 기록이 꼬이지 않게 합니다)
+          if (window.location.search) {
+            window.history.replaceState(window.history.state, '', window.location.pathname);
+          }
+          setIncomingShare(detail);
+        }
       })
       .catch(() => {});
   }, [authReady, uid, allowedUser]);
@@ -488,54 +496,295 @@ function NasWorkspaceApp() {
     [nodes, selectedNodeId]
   );
 
-  // 현재 화면을 나타내는 히스토리 상태
-  const viewSnapshot: NasHistoryState | null = workspace
-    ? {
-        nas: true,
-        workspaceId: workspace.id,
-        nav: activeNav,
-        folderId: currentFolderId,
-        nodeId: selectedNodeId,
-      }
-    : null;
+  // ── 브라우저/안드로이드 뒤로 가기 연동 ─────────────────────────────────
+  // App 소유 화면(OneDrive 폴더·상세/미리보기 패널·내 PC 전체/휴지통 전환·저장소 모드)과
+  // 오버레이(모바일 사이드바·이동/다운로드 선택 모달 등)를 window.history 에 동기화합니다.
+  // 내 PC 폴더 경로와 미리보기·모달은 LocalPcExplorer 가 자기 몫의 기록을 직접 쌓고 복원합니다.
+  // popstate 로 화면을 되돌릴 때는 어떤 경우에도 새 기록을 push 하지 않습니다.
+  const historyBootRef = useRef(false);
+  const pendingGoRef = useRef(false);
+  const storageModeRef = useRef(storageMode);
+  storageModeRef.current = storageMode;
+  const workspaceId = workspace?.id ?? null;
+  const workspaceIdRef = useRef<string | null>(null);
+  workspaceIdRef.current = workspaceId;
 
-  // 화면이 바뀌면 히스토리에 쌓습니다. (첫 화면은 replaceState로 기준점을 만듭니다)
   useEffect(() => {
-    if (!viewSnapshot) return;
-    const current = window.history.state as NasHistoryState | null;
-    const sameView =
-      current?.nas === true &&
-      current.workspaceId === viewSnapshot.workspaceId &&
-      current.nav === viewSnapshot.nav &&
-      current.folderId === viewSnapshot.folderId &&
-      current.nodeId === viewSnapshot.nodeId;
-    if (sameView) return;
+    if (!workspaceId) return;
+    const cur = readBamHistoryState();
+    const makeFreshState = (
+      mode: StorageMode,
+      step: number,
+      viewTrail: BamHistoryState['viewTrail']
+    ): BamHistoryState => ({
+      __bam: true,
+      mode,
+      nav: activeNav,
+      workspaceId,
+      folderId: mode === 'onedrive' ? currentFolderId : 'root',
+      nodeId: mode === 'onedrive' ? selectedNodeId : null,
+      localPath: '',
+      localPreviewPath: null,
+      localTrail: [{ path: '', step }],
+      viewTrail,
+      overlay: mode === 'onedrive' && selectedNodeId ? 'onedrive-preview' : null,
+      step,
+    });
 
-    // 상세보기를 닫는 것뿐이면 새 기록을 쌓지 않고 현재 기록만 갱신합니다.
-    const isClosingInspector =
-      current?.nas === true &&
-      current.workspaceId === viewSnapshot.workspaceId &&
-      current.nav === viewSnapshot.nav &&
-      current.folderId === viewSnapshot.folderId &&
-      Boolean(current.nodeId) &&
-      viewSnapshot.nodeId === null;
-
-    // 첫 진입 · 워크스페이스 교체 · 공유 링크 정리에서는 기준 상태를 replace로 맞춥니다.
-    if (!current?.nas || current.workspaceId !== viewSnapshot.workspaceId || isClosingInspector) {
-      window.history.replaceState(viewSnapshot, '');
+    if (!historyBootRef.current) {
+      historyBootRef.current = true;
+      if (storageMode === 'local') {
+        // 내 PC 모드 첫 진입: LocalPcExplorer 가 이미 자기 항목을 만들었으면 그대로 두고,
+        // 내 PC 화면이 아직 안 떴을 때만 현재 항목을 내 PC 기준으로 바꿉니다.
+        if (!cur || cur.mode !== 'local') {
+          writeBamHistory(
+            makeFreshState('local', 0, [{ key: viewKeyOf('local', activeNav, 'root', null), step: 0 }]),
+            'replace'
+          );
+        }
+        return;
+      }
+      // OneDrive 첫 진입·새로고침: 지금 화면을 기준점으로 덮어써 유령 기록을 만들지 않습니다.
+      writeBamHistory(
+        makeFreshState('onedrive', 0, [
+          { key: viewKeyOf('onedrive', activeNav, currentFolderId, selectedNodeId), step: 0 },
+        ]),
+        'replace'
+      );
       return;
     }
-    window.history.pushState(viewSnapshot, '');
-  }, [viewSnapshot]);
 
-  // 폰의 뒤로가기: 앱 안에서 만들어진 기록이면 화면을 되돌리고, 아니면 사이트를 벗어납니다.
+    if (pendingGoRef.current) return;
+    if (!cur) {
+      writeBamHistory(
+        makeFreshState(storageMode, 0, [
+          { key: viewKeyOf(storageMode, activeNav, currentFolderId, selectedNodeId), step: 0 },
+        ]),
+        'replace'
+      );
+      return;
+    }
+
+    const baseSame =
+      cur.mode === storageMode &&
+      cur.workspaceId === workspaceId &&
+      cur.nav === activeNav &&
+      (storageMode !== 'onedrive' ||
+        (cur.folderId === currentFolderId && cur.nodeId === selectedNodeId));
+    if (baseSame) return;
+
+    const newKey = viewKeyOf(storageMode, activeNav, currentFolderId, selectedNodeId);
+    const trail = cur.viewTrail ?? [];
+
+    // 저장소 모드가 바뀌면 새 기준 항목을 만들거나, 이전에 보던 화면 기록으로 되돌아갑니다.
+    if (cur.mode !== storageMode) {
+      const modeTarget = [...trail].reverse().find((e) => e.key === newKey && e.step < cur.step);
+      if (modeTarget && storageMode === 'onedrive') {
+        pendingGoRef.current = true;
+        markTraversalPending();
+        window.history.go(modeTarget.step - cur.step);
+        return;
+      }
+      const nextStep = cur.step + 1;
+      writeBamHistory(
+        makeFreshState(storageMode, nextStep, [...trail, { key: newKey, step: nextStep }]),
+        'push'
+      );
+      return;
+    }
+
+    // 이미 지나온 화면(상위 폴더·이전 화면)으로 돌아가는 것이면 새로 쌓지 않고 그 항목으로 되돌립니다.
+    // (UI 뒤로 가기·빵부스러기·상세 패널이 닫히며 화면이 바뀌는 경우 포함)
+    const target = [...trail].reverse().find((e) => e.key === newKey && e.step < cur.step);
+    if (target) {
+      pendingGoRef.current = true;
+      markTraversalPending();
+      window.history.go(target.step - cur.step);
+      return;
+    }
+
+    const nextStep = cur.step + 1;
+    const nextOverlay = storageMode === 'onedrive' && selectedNodeId ? 'onedrive-preview' : null;
+
+    if (cur.overlay !== null) {
+      // 오버레이(모달·드로어·미리보기)가 열린 항목 위에서 화면이 바뀌면
+      // 새 항목을 또 쌓지 않고 현재 항목을 새 화면으로 바꿔치기합니다. (유령 뒤로 가기 방지)
+      if (
+        storageMode === 'onedrive' &&
+        cur.overlay === 'onedrive-preview' &&
+        cur.nodeId !== null &&
+        selectedNodeId !== null &&
+        cur.folderId === currentFolderId &&
+        cur.nav === activeNav
+      ) {
+        // 미리보기에서 다른 파일 미리보기로 전환
+        const replacedTrail =
+          trail.length > 0 && trail[trail.length - 1].step === cur.step
+            ? [...trail.slice(0, -1), { key: newKey, step: cur.step }]
+            : [...trail, { key: newKey, step: cur.step }];
+        writeBamHistory(
+          {
+            ...cur,
+            mode: 'onedrive',
+            nav: activeNav,
+            workspaceId,
+            folderId: currentFolderId,
+            nodeId: selectedNodeId,
+            overlay: 'onedrive-preview',
+            viewTrail: replacedTrail,
+          },
+          'replace'
+        );
+        return;
+      }
+      writeBamHistory(
+        {
+          ...cur,
+          mode: storageMode,
+          nav: activeNav,
+          workspaceId,
+          folderId: storageMode === 'onedrive' ? currentFolderId : cur.folderId,
+          nodeId: storageMode === 'onedrive' ? selectedNodeId : null,
+          overlay: storageMode === 'onedrive' ? nextOverlay : null,
+          viewTrail: [...trail, { key: newKey, step: cur.step }],
+          step: cur.step,
+        },
+        'replace'
+      );
+      return;
+    }
+
+    // 내 PC 안에서 전체 파일 ↔ 휴지통 전환: 폴더 경로 기록은 그대로 두고 화면만 새로 쌓습니다.
+    if (storageMode === 'local') {
+      writeBamHistory(
+        {
+          ...cur,
+          mode: 'local',
+          nav: activeNav,
+          workspaceId,
+          folderId: cur.folderId,
+          nodeId: null,
+          overlay: null,
+          viewTrail: [...trail, { key: newKey, step: nextStep }],
+          step: nextStep,
+        },
+        'push'
+      );
+      return;
+    }
+
+    // 새 화면(폴더 진입·다른 폴더·다른 메뉴 등) → 기록을 새로 쌓습니다.
+    writeBamHistory(
+      {
+        ...cur,
+        mode: 'onedrive',
+        nav: activeNav,
+        workspaceId,
+        folderId: currentFolderId,
+        nodeId: selectedNodeId,
+        overlay: nextOverlay,
+        viewTrail: [...trail, { key: newKey, step: nextStep }],
+        localPath: '',
+        localPreviewPath: null,
+        localTrail: [{ path: '', step: nextStep }],
+        step: nextStep,
+      },
+      'push'
+    );
+  }, [workspaceId, storageMode, activeNav, currentFolderId, selectedNodeId]);
+
+  /** 상세/미리보기 패널 닫기 — 쌓아 둔 기록을 벗겨 내고 아래 화면으로 돌아갑니다. */
+  const handleCloseInspector = useCallback(() => {
+    const cur = readBamHistoryState();
+    if (cur && cur.mode === 'onedrive' && cur.overlay === 'onedrive-preview') {
+      markTraversalPending();
+      window.history.back();
+      return;
+    }
+    setSelectedNodeId(null);
+  }, []);
+
+  /** 사이드바 메뉴 이동. 모바일 드로어가 열려 있으면 드로어 기록을 새 화면 기록으로 바꿔치기해
+   *  뒤로 가기 한 번에 이전 화면으로 돌아가게 합니다. (유령 기록 방지) */
+  const handleSelectNav = useCallback(
+    (nav: NavSection) => {
+      const cur = readBamHistoryState();
+      const nextNodeId = nav === 'drive' ? selectedNodeId : null;
+      if (mobileMenuOpen) {
+        setMobileMenuOpen(false);
+        if (cur && cur.overlay === 'app-mobile-menu' && nav !== activeNav) {
+          const key = viewKeyOf(cur.mode, nav, cur.folderId, nextNodeId);
+          const trail = cur.viewTrail ?? [];
+          window.history.replaceState(
+            {
+              ...cur,
+              nav,
+              nodeId: cur.mode === 'onedrive' ? nextNodeId : cur.nodeId,
+              overlay: cur.mode === 'onedrive' && nextNodeId ? 'onedrive-preview' : null,
+              viewTrail: [...trail, { key, step: cur.step }],
+            },
+            ''
+          );
+        }
+      }
+      setActiveNav(nav);
+      if (nav !== 'drive') setSelectedNodeId(null);
+    },
+    [mobileMenuOpen, activeNav, selectedNodeId]
+  );
+
+  /** OneDrive 폴더 이동 — 상위(조상) 폴더로 돌아가면 기록을 새로 쌓지 않고 되돌립니다. */
+  const handleChangeFolder = useCallback(
+    (folderId: string) => {
+      const cur = readBamHistoryState();
+      if (cur && cur.mode === 'onedrive' && cur.folderId === folderId && cur.nav === activeNav) {
+        if (selectedNodeId || cur.overlay === 'onedrive-preview') {
+          handleCloseInspector();
+        }
+        return;
+      }
+      setCurrentFolderId(folderId);
+      setSelectedNodeId(null);
+    },
+    [activeNav, selectedNodeId, handleCloseInspector]
+  );
+
+  // App 오버레이(모달·드로어) — 브라우저 뒤로 가기로 닫힙니다.
+  // (아래 훅의 효과는 위 화면 동기화 효과보다 나중에 실행되어야 하므로 이 위치에 둡니다.)
+  useHistoryOverlay('app-mobile-menu', mobileMenuOpen, () => setMobileMenuOpen(false));
+  useHistoryOverlay(
+    'app-drawer-move',
+    Boolean(drawerMoveTargets && drawerMoveTargets.length > 0),
+    () => setDrawerMoveTargets(null)
+  );
+  useHistoryOverlay('app-multi-download', multiDownloadChoice !== null, () =>
+    setMultiDownloadChoice(null)
+  );
+  useHistoryOverlay('app-incoming-share', incomingShare !== null, () => setIncomingShare(null));
+
+  // 폰/브라우저 뒤로 가기: 앱 기록이면 그 화면으로 복원하고, 앱 밖 기록이면 사이트를 벗어납니다.
   useEffect(() => {
     const handlePopState = (event: PopStateEvent) => {
-      const state = event.state as NasHistoryState | null;
-      if (!state || state.nas !== true) return;
-      setActiveNav(state.nav);
-      setCurrentFolderId(state.folderId);
-      setSelectedNodeId(state.nodeId);
+      pendingGoRef.current = false;
+      resetTraversalPending();
+      const state = event.state;
+      if (!isBamHistoryState(state)) return;
+      if (state.workspaceId && workspaceIdRef.current && state.workspaceId !== workspaceIdRef.current) {
+        return;
+      }
+      if (storageModeRef.current !== state.mode) {
+        storageModeRef.current = state.mode;
+        saveStorageMode(state.mode);
+        setStorageMode(state.mode);
+      }
+      if (state.mode === 'onedrive') {
+        setActiveNav(state.nav);
+        setCurrentFolderId(state.folderId);
+        setSelectedNodeId(state.nodeId);
+      } else {
+        setActiveNav(state.nav === 'trash' ? 'trash' : 'drive');
+        setSelectedNodeId(null);
+      }
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
@@ -1313,10 +1562,7 @@ function NasWorkspaceApp() {
         user={user}
         activeWorkspace={workspace}
         activeNav={activeNav}
-        onSelectNav={(nav) => {
-          setActiveNav(nav);
-          if (nav !== 'drive') setSelectedNodeId(null);
-        }}
+        onSelectNav={handleSelectNav}
         onSignOut={() => void signOutUser()}
         counts={counts}
         storageEngine={storageEngine}
@@ -1370,6 +1616,7 @@ function NasWorkspaceApp() {
               localHealth === 'online' ? (
                 <LocalPcExplorer
                   mode={activeNav === 'trash' ? 'trash' : 'drive'}
+                  workspaceId={workspace.id}
                   serverUrl={localServerUrl}
                   getIdToken={getFirebaseIdToken}
                   onToast={showToast}
@@ -1406,10 +1653,7 @@ function NasWorkspaceApp() {
                   currentFolderId={currentFolderId}
                   workspaceId={workspace.id}
                   githubConfig={githubConfig}
-                  onChangeFolder={(folderId) => {
-                    setCurrentFolderId(folderId);
-                    setSelectedNodeId(null);
-                  }}
+                  onChangeFolder={handleChangeFolder}
                   selectedNodeId={selectedNodeId}
                   onSelectNode={(node) => setSelectedNodeId(node.id)}
                   currentRole={currentRole}
@@ -1504,7 +1748,7 @@ function NasWorkspaceApp() {
                     user={user}
                     currentRole={currentRole}
                     githubConfig={githubConfig}
-                    onClose={() => setSelectedNodeId(null)}
+                    onClose={handleCloseInspector}
                     onToggleStar={(n) => void toggleStarNode(workspace.id, n.id, !n.isStarred, user)}
                     onDownload={handleDownloadNode}
                     onRequestMove={(n) => setDrawerMoveTargets([n])}
@@ -1542,7 +1786,7 @@ function NasWorkspaceApp() {
           onDownload={handleDownloadIncomingShare}
           onClose={() => {
             setIncomingShare(null);
-            window.history.replaceState({}, '', window.location.pathname);
+            window.history.replaceState(window.history.state, '', window.location.pathname);
           }}
         />
       )}

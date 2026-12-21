@@ -71,6 +71,13 @@ import {
   SCHEMA_LIMITS,
 } from '../lib/validation';
 import { isAbortError } from '../lib/downloadTransfer';
+import {
+  isBamHistoryState,
+  readBamHistoryState,
+  viewKeyOf,
+  type BamHistoryState,
+} from '../lib/appHistory';
+import { useHistoryOverlay } from '../lib/historyOverlay';
 
 // ---------------------------------------------------------------------------
 // 공통 작은 도우미
@@ -677,6 +684,8 @@ function LocalMoveModal({
 export interface LocalPcExplorerProps {
   /** 'drive' = 폴더 탐색 / 'trash' = 휴지통 */
   mode: 'drive' | 'trash';
+  /** 히스토리 상태에 함께 적어 둘 워크스페이스 id (밤 개인 워크스페이스) */
+  workspaceId?: string;
   serverUrl: string;
   getIdToken: (forceRefresh?: boolean) => Promise<string>;
   onToast: (message: string, tone?: 'default' | 'error') => void;
@@ -714,6 +723,7 @@ interface LocalPreviewState {
 
 export function LocalPcExplorer({
   mode,
+  workspaceId,
   serverUrl,
   getIdToken,
   onToast,
@@ -728,7 +738,11 @@ export function LocalPcExplorer({
   );
 
   const [status, setStatus] = useState<LocalStatus | null>(null);
-  const [currentPath, setCurrentPath] = useState('');
+  // 새로고침·앞으로 가기로 다시 마운트되면 history.state 에 남은 내 PC 경로를 이어받습니다.
+  const [currentPath, setCurrentPath] = useState(() => {
+    const st = readBamHistoryState();
+    return st && st.mode === 'local' && st.nav === mode ? st.localPath || '' : '';
+  });
   const [items, setItems] = useState<LocalItem[]>([]);
   const [trashItems, setTrashItems] = useState<LocalTrashItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -772,6 +786,8 @@ export function LocalPcExplorer({
   const [preview, setPreview] = useState<LocalPreviewState | null>(null);
   const previewUrlRef = useRef<string | null>(null);
   const previewVideoRef = useRef<HTMLVideoElement | null>(null);
+  // 미리보기 비동기 로딩이 취소·닫힌 뒤 늦게 도착해 모달을 다시 여는 것을 막는 번호
+  const previewSeqRef = useRef(0);
 
   // 동시 요청 중 마지막 요청만 반영
   const listSeqRef = useRef(0);
@@ -819,6 +835,87 @@ export function LocalPcExplorer({
         previewUrlRef.current = null;
       }
     };
+  }, []);
+
+  // ── 내 PC 화면 뒤로 가기(히스토리) 연동 ─────────────────────────────
+  // 폴더 진입은 기록을 새로 쌓고(push), 상위 폴더·빵부스러기로 돌아가면 그 조상 기록까지
+  // history.go() 로 정확히 되돌립니다. 브라우저 뒤로 가기(popstate)로만 경로를 바꿉니다.
+  const currentPathRef = useRef(currentPath);
+  currentPathRef.current = currentPath;
+  const historyInitRef = useRef(false);
+
+  useEffect(() => {
+    if (historyInitRef.current) return;
+    historyInitRef.current = true;
+    const cur = readBamHistoryState();
+    const navForMode: 'drive' | 'trash' = mode === 'trash' ? 'trash' : 'drive';
+    if (cur && cur.mode === 'local' && cur.nav === navForMode) {
+      // 이미 내 PC 기록(새로고침·앞으로 가기)이면 그 경로를 그대로 이어받습니다.
+      if ((cur.localPath || '') !== currentPathRef.current) {
+        setCurrentPath(cur.localPath || '');
+      }
+      // 화면이 다시 마운트되면 열려 있던 미리보기·모달은 복원되지 않으므로
+      // 남아 있는 오버레이 표시만 지워 다음 뒤로 가기가 유령 동작을 하지 않게 합니다.
+      if (cur.overlay !== null) {
+        window.history.replaceState({ ...cur, overlay: null, localPreviewPath: null }, '');
+      }
+      return;
+    }
+    // 첫 진입 · OneDrive 기록에서 전환 · 새로고침으로 화면 상태가 맞지 않는 경우 → 현재 항목을 내 PC 기준으로 맞춥니다.
+    const step = cur && cur.mode !== 'local' ? cur.step + 1 : 0;
+    const key = viewKeyOf('local', navForMode, 'root', null);
+    const next: BamHistoryState =
+      cur && cur.mode !== 'local'
+        ? {
+            ...cur,
+            __bam: true,
+            mode: 'local',
+            nav: navForMode,
+            workspaceId: workspaceId ?? cur.workspaceId,
+            nodeId: null,
+            localPath: '',
+            localPreviewPath: null,
+            localTrail: [{ path: '', step }],
+            viewTrail: [...(cur.viewTrail ?? []), { key, step }],
+            overlay: null,
+            step,
+          }
+        : {
+            __bam: true,
+            mode: 'local',
+            nav: navForMode,
+            workspaceId: workspaceId ?? cur?.workspaceId ?? null,
+            folderId: 'root',
+            nodeId: null,
+            localPath: '',
+            localPreviewPath: null,
+            localTrail: [{ path: '', step: 0 }],
+            viewTrail: [{ key, step: 0 }],
+            overlay: null,
+            step: 0,
+          };
+    if (cur && cur.mode !== 'local') window.history.pushState(next, '');
+    else window.history.replaceState(next, '');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // 브라우저·폰 뒤로 가기: 내 PC 기록이면 그 폴더 경로로 복원합니다. (다시 push 하지 않음)
+  useEffect(() => {
+    const handlePopState = (event: PopStateEvent) => {
+      const state = event.state;
+      if (!isBamHistoryState(state)) return;
+      if (state.mode !== 'local') return; // 저장소 전환은 App 이 처리하고 이 화면은 내려갑니다.
+      if (state.nav !== 'drive') return; // 휴지통 화면에서는 폴더 경로를 쓰지 않습니다.
+      const nextPath = state.localPath || '';
+      if (nextPath !== currentPathRef.current) {
+        setSearchInput('');
+        setSearchQuery('');
+        setSearchResults(null);
+        setCurrentPath(nextPath);
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
   // ---- 데이터 불러오기 ------------------------------------------------------
@@ -975,10 +1072,53 @@ export function LocalPcExplorer({
     if (isLocalNetworkError(err)) onConnectionLost?.();
   };
 
+  /** 내 PC 폴더 이동을 히스토리에 쌓습니다. */
+  const pushLocalFolderHistory = (path: string) => {
+    const cur = readBamHistoryState();
+    if (!cur || cur.mode !== 'local') return;
+    const step = cur.step + 1;
+    const baseTrail =
+      cur.localTrail && cur.localTrail.length
+        ? cur.localTrail
+        : [{ path: cur.localPath || '', step: cur.step }];
+    const next: BamHistoryState = {
+      ...cur,
+      mode: 'local',
+      localPath: path,
+      localPreviewPath: null,
+      localTrail: [...baseTrail.filter((e) => e.step < step), { path, step }],
+      overlay: null,
+      step,
+    };
+    window.history.pushState(next, '');
+  };
+
+  /** 상위(조상) 폴더로 돌아가기 — 그 폴더 기록까지 history.go() 로 되돌립니다. (유령 기록 방지) */
+  const goBackToLocalAncestor = (targetPath: string): boolean => {
+    const cur = readBamHistoryState();
+    if (!cur || cur.mode !== 'local' || cur.overlay !== null) return false;
+    const trail = cur.localTrail ?? [];
+    for (let i = trail.length - 1; i >= 0; i -= 1) {
+      const entry = trail[i];
+      if (entry.path === targetPath && entry.step < cur.step) {
+        window.history.go(entry.step - cur.step);
+        return true;
+      }
+    }
+    return false;
+  };
+
   const enterFolder = (path: string) => {
     setSearchInput('');
     setSearchQuery('');
     setSearchResults(null);
+    if (path === currentPath) return;
+    const isAncestor =
+      path === '' || (currentPath !== '' && currentPath.startsWith(`${path}/`));
+    if (isAncestor && goBackToLocalAncestor(path)) {
+      return; // popstate 가 currentPath 를 되돌립니다. (새 기록을 쌓지 않음)
+    }
+    pushLocalFolderHistory(path);
     setCurrentPath(path);
   };
 
@@ -1251,6 +1391,8 @@ export function LocalPcExplorer({
   };
 
   const closePreview = () => {
+    // 로딩 중이던 미리보기 요청이 늦게 도착해 모달을 다시 여는 것을 막습니다.
+    previewSeqRef.current += 1;
     stopPreviewVideo();
     if (previewUrlRef.current) {
       URL.revokeObjectURL(previewUrlRef.current);
@@ -1259,7 +1401,8 @@ export function LocalPcExplorer({
     setPreview(null);
   };
 
-  const openVideoPreview = async (item: LocalItem) => {
+  const openVideoPreview = async (item: LocalItem, seq: number) => {
+    const isStale = () => seq !== previewSeqRef.current;
     const ext = fileExtensionOf(item.name);
     if (VIDEO_UNSUPPORTED_EXTENSIONS.has(ext)) {
       setPreview({
@@ -1290,6 +1433,7 @@ export function LocalPcExplorer({
     try {
       // 1) 단기 토큰 발급 → <video src> 직접 스트리밍 (Range 206 즉시 재생·탐색)
       const { token } = await createStreamToken(serverUrl, getIdToken, item.path);
+      if (isStale()) return;
       const streamUrl = buildStreamUrl(serverUrl, item.path, token);
       setPreview({
         item,
@@ -1303,6 +1447,7 @@ export function LocalPcExplorer({
         notice: null,
       });
     } catch (err) {
+      if (isStale()) return;
       if (isAbortError(err)) return;
       // 2) PC 서버가 영상 스트리밍 패치 전(404/405)이면 → 100MB 이하는 Blob URL 폴백
       const patchMissing = err instanceof LocalApiError && (err.status === 404 || err.status === 405);
@@ -1321,6 +1466,7 @@ export function LocalPcExplorer({
       if (item.size <= MAX_VIDEO_BLOB_FALLBACK_BYTES) {
         try {
           const { blob } = await downloadLocalFile(ctx, item.path, { inline: true });
+          if (isStale()) return;
           const typed = new Blob([blob], {
             type: item.mime_type || blob.type || 'video/mp4',
           });
@@ -1338,6 +1484,7 @@ export function LocalPcExplorer({
             notice: 'PC 서버 영상 패치 전이라 파일을 통째로 받아 재생했어요. 큰 영상 빨리감기하려면 서버 패치 적용이 필요합니다.',
           });
         } catch (inner) {
+          if (isStale()) return;
           if (isAbortError(inner)) return;
           handleConnectionIfNeeded(inner);
           setPreview({
@@ -1368,20 +1515,24 @@ export function LocalPcExplorer({
   const openPreview = async (item: LocalItem) => {
     const kind = previewKindOf(item);
     if (!kind) return;
+    const seq = ++previewSeqRef.current;
+    const isStale = () => seq !== previewSeqRef.current;
     stopPreviewVideo();
     if (previewUrlRef.current) {
       URL.revokeObjectURL(previewUrlRef.current);
       previewUrlRef.current = null;
     }
     if (kind === 'video') {
-      await openVideoPreview(item);
+      await openVideoPreview(item, seq);
       return;
     }
     setPreview({ item, kind, loading: true, error: null, objectUrl: null, text: null });
     try {
       const { blob } = await downloadLocalFile(ctx, item.path, { inline: true });
+      if (isStale()) return;
       if (kind === 'text') {
         const raw = await blob.text();
+        if (isStale()) return;
         const MAX_CHARS = 200_000;
         const truncated = raw.length > MAX_CHARS;
         setPreview({
@@ -1410,6 +1561,7 @@ export function LocalPcExplorer({
         });
       }
     } catch (err) {
+      if (isStale()) return;
       if (isAbortError(err)) return;
       handleConnectionIfNeeded(err);
       setPreview({
@@ -1422,6 +1574,43 @@ export function LocalPcExplorer({
       });
     }
   };
+
+  // 미리보기·모달을 브라우저/폰 뒤로 가기로 닫습니다.
+  // (UI 닫기 버튼은 쌓아 둔 기록을 history.back() 으로 벗겨 내 유령 뒤로 가기를 막습니다.)
+  useHistoryOverlay(
+    'local-preview',
+    preview !== null,
+    closePreview,
+    {
+      active: mode === 'drive',
+      patch: () => (preview ? { localPreviewPath: preview.item.path } : null),
+    }
+  );
+  useHistoryOverlay('local-new-folder', newFolderOpen, () => {
+    setNewFolderOpen(false);
+    setModalError(null);
+  });
+  useHistoryOverlay('local-rename', renameItem !== null, () => {
+    setRenameItem(null);
+    setModalError(null);
+  });
+  useHistoryOverlay(
+    'local-move',
+    Boolean(moveTargets && moveTargets.length > 0),
+    () => setMoveTargets(null)
+  );
+  useHistoryOverlay('local-delete-trash', deleteTrashTarget !== null, () => {
+    setDeleteTrashTarget(null);
+    setModalError(null);
+  });
+  useHistoryOverlay('local-text', textModalOpen, () => {
+    setTextModalOpen(false);
+    setTextError(null);
+  });
+  useHistoryOverlay('local-upload-conflict', pendingUpload !== null, () =>
+    setPendingUpload(null)
+  );
+  useHistoryOverlay('local-server', serverModalOpen, () => setServerModalOpen(false));
 
   const handleItemClick = (item: LocalItem) => {
     if (item.kind === 'folder') {

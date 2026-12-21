@@ -46,7 +46,7 @@ Firebase 콘솔 → 프로젝트 `brave-gate-dlhpf` → Firestore Database → *
 | 상한 | 100GB | 200GB |
 | 로그인 | 경남회관 초대 코드 | `ckehqja@gmail.com` 단독 |
 | Firebase 앱 이름 | `[DEFAULT]` (기본 앱) | `bam-personal` (Auth 세션 키 분리) |
-| SW 캐시 | `gyeongnam-nas-*` | `bam-nas-bam-v6` (`scope: /bam-nas/`) |
+| SW 캐시 | `gyeongnam-nas-*` | `bam-nas-bam-v7` (`scope: /bam-nas/`) |
 | 테마 | 앰버/골드 | 연보라(라벤더) `#d8b4fe → #a78bfa` |
 
 Firebase 앱 인스턴스를 **`bam-personal`** 로 분리해, Auth 세션 키(`firebase:authUser:<apiKey>:bam-personal`)가 경남회관 NAS(`[DEFAULT]`)와 공유되지 않습니다. 그래서 `밤` 탭이 허용되지 않은 계정을 감지해 즉시 `signOut()` 해도 `경남회관 NAS`의 로그인은 유지되고, 두 앱에 서로 다른 계정으로 동시에 로그인해 쓸 수 있습니다.
@@ -72,6 +72,8 @@ Firebase 앱 인스턴스를 **`bam-personal`** 로 분리해, Auth 세션 키(`
 - 폴더 ZIP 다운로드 · 단일/다중 다운로드 진행률·취소
 - 검색 결과에서 폴더 진입 시 검색어 초기화(`enterFolder`)
 - 휴지통 30일 자동 삭제(`updatedAt` 기준) · 폴더 합계 크기 · 이동 모달
+- 뒤로 가기(`popstate`) 연동 — 미리보기·모달·드로어 → 상위 폴더 → 루트 순서로 한 단계씩 되돌아가고, X·취소로 닫으면 기록을 `history.back()`으로 정리해 유령 뒤로 가기가 없습니다. (내 PC·OneDrive 공통, 상태는 `src/lib/appHistory.ts`·`src/lib/historyOverlay.ts`)
+- 사이드바 맨 아래 `버전 bam-v7` 표시 (`src/lib/version.ts`, `public/sw.js` `CACHE_VERSION`과 동기화)
 - PWA(`manifest.webmanifest`, `sw.js`, `📲 앱 설치`) — 이름 `밤`, `scope: /bam-nas/`
 
 ## 빌드 · 배포

@@ -40,6 +40,7 @@ import { buildFolderStats, folderSizeShort, folderSizeText, folderSizeTitle } fr
 import { trashDaysLeftBadge, trashDaysLeftText } from '../lib/trashRetention';
 import { NodeThumbnail } from './NodeThumbnail';
 import { MoveNodesModal } from './MoveNodesModal';
+import { useHistoryOverlay } from '../lib/historyOverlay';
 import {
   canAdminWorkspace,
   canEditWorkspace,
@@ -1630,6 +1631,43 @@ export function FileExplorer({
     if (node.storageProvider === 'firebase_inline') return 'Firebase';
     return '외부 링크';
   };
+
+  // 모달을 브라우저/폰 뒤로 가기로 닫습니다.
+  // (UI 취소·X 닫기는 쌓아 둔 기록을 history.back() 으로 벗겨 내 유령 뒤로 가기를 막습니다.)
+  useHistoryOverlay('file-new-folder', newFolderOpen, () => {
+    setNewFolderOpen(false);
+    setModalError(null);
+  });
+  useHistoryOverlay('file-link', linkModalOpen, () => {
+    setLinkModalOpen(false);
+    setModalError(null);
+  });
+  useHistoryOverlay('file-edit', editNode !== null, () => {
+    setEditNode(null);
+    setModalError(null);
+  });
+  useHistoryOverlay('file-text', textModalOpen, () => {
+    setTextModalOpen(false);
+    setTextError(null);
+  });
+  useHistoryOverlay('file-photo-folder', pendingPhotoFiles !== null, () => {
+    setPendingPhotoFiles(null);
+    setPhotoFolderName('');
+    setModalError(null);
+  });
+  useHistoryOverlay('file-empty-trash', emptyTrashOpen, () => {
+    setEmptyTrashOpen(false);
+    setEmptyTrashError(null);
+  });
+  useHistoryOverlay('file-bulk-delete', bulkDeleteOpen, () => {
+    setBulkDeleteOpen(false);
+    setBulkError(null);
+  });
+  useHistoryOverlay(
+    'file-move',
+    Boolean(moveTargets && moveTargets.length > 0),
+    () => setMoveTargets(null)
+  );
 
   return (
     <div
