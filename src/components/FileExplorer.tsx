@@ -10,6 +10,7 @@ import {
   FileCode,
   FileImage,
   FileText,
+  FileVideo,
   Folder,
   FolderInput,
   FolderPlus,
@@ -48,6 +49,7 @@ import {
   formatShortDate,
   formatTimestamp,
   getFileCategory,
+  isVideoFile,
   SCHEMA_LIMITS,
 } from '../lib/validation';
 
@@ -93,12 +95,13 @@ interface FileExplorerProps {
   onOpenStorageSetup: () => void;
 }
 
-// 필터 탭은 「전체 · 문서 · 이미지」 3개만 둡니다.
+// 필터 탭은 「전체 · 문서 · 이미지 · 동영상」 4개만 둡니다.
 // (폴더·코드·압축 탭은 2026-12-17 요청으로 제거 — 코드·압축 파일은 「전체」에서 보입니다.)
 const CATEGORY_TABS: { id: FileCategory; label: string }[] = [
   { id: 'all', label: '전체' },
   { id: 'document', label: '문서' },
   { id: 'image', label: '이미지' },
+  { id: 'video', label: '동영상' },
 ];
 
 // 내부 파일·폴더 이동 드래그에만 쓰는 커스텀 MIME (외부 파일 업로드 드롭과 구분)
@@ -155,6 +158,8 @@ export function NodeIcon({ node, className = 'w-4 h-4' }: { node: NasNode; class
   if (node.type === 'folder') return <Folder className={`${className} text-violet-600`} />;
   if (node.storageProvider === 'external_link')
     return <ExternalLink className={`${className} text-slate-600`} />;
+  if (isVideoFile(node.mimeType, node.name))
+    return <FileVideo className={`${className} text-rose-500`} />;
   const cat = getFileCategory(node.type, node.mimeType, node.name);
   switch (cat) {
     case 'image':
@@ -203,8 +208,10 @@ export function FileExplorer({
   const [searchQuery, setSearchQuery] = useState('');
   const [category, setCategory] = useState<FileCategory>('all');
   const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
-  const [sortField, setSortField] = useState<SortField>('name');
-  const [sortDir, setSortDir] = useState<SortDirection>('asc');
+  // 휴지통은 수정 날짜 내림차순(최근 항목이 맨 위)을 기본 정렬로 씁니다. 일반 화면은 기존처럼 이름 오름차순입니다.
+  const [sortField, setSortField] = useState<SortField>(mode === 'trash' ? 'updatedAt' : 'name');
+  const [sortDir, setSortDir] = useState<SortDirection>(mode === 'trash' ? 'desc' : 'asc');
+  const prevModeRef = useRef(mode);
   const [isDraggingOver, setIsDraggingOver] = useState(false);
   // 기본값 OFF = 사진 자동 압축 업로드, 사용자가 직접 체크해야만 원본 화질로 업로드합니다.
   const [preserveOriginal, setPreserveOriginal] = useState(false);
@@ -273,6 +280,8 @@ export function FileExplorer({
   const [touchUi, setTouchUi] = useState<boolean>(() => detectTouchInput());
   // Shift+클릭 범위 선택 기준이 되는 마지막으로 클릭·체크한 항목
   const lastAnchorIdRef = useRef<string | null>(null);
+  // 선택 모드에서「이동」모달을 확인한 뒤: 모달 기록이 벗겨진 popstate 에서 선택 모드 기록도 닫습니다.
+  const exitSelectionAfterMoveRef = useRef(false);
 
   // 우클릭 컨텍스트 메뉴
   const [contextMenu, setContextMenu] = useState<{
@@ -383,6 +392,11 @@ export function FileExplorer({
   /** 폴더로 이동합니다. 검색 중에 검색 결과에서 폴더를 열면 검색어를 비워
    *  새로 들어간 폴더의 내용이 이전 검색어 필터에 가려 보이지 않는 일을 막습니다. */
   const enterFolder = (folderId: string) => {
+    // 선택 모드에서는 폴더 이동 대신 선택만 해제합니다. (선택 기록이 남아 유령 뒤로 가기가 생기지 않게)
+    if (selectionMode) {
+      exitSelectionMode();
+      return;
+    }
     if (searchQuery) setSearchQuery('');
     setKeyboardFocusId(null);
     onChangeFolder(folderId);
@@ -469,8 +483,33 @@ export function FileExplorer({
     });
   }, [nodes, mode, currentFolderId, searchQuery, category, sortField, sortDir, folderStats]);
 
+  /** 필터 탭 전환: 「이미지·동영상」 탭은 그리드 보기로, 「전체·문서」 탭은 기본 목록 보기로 바꿉니다.
+   *  같은 탭 안에서 수동으로 고른 보기 전환(목록↔그리드)은 탭을 바꿀 때까지 그대로 둡니다. */
+  const selectCategoryTab = (nextCategory: FileCategory) => {
+    if (nextCategory === category) return;
+    setCategory(nextCategory);
+    setViewMode(nextCategory === 'image' || nextCategory === 'video' ? 'grid' : 'list');
+  };
+
+  // 화면(드라이브·최근·중요·휴지통)을 옮길 때 기본 정렬을 맞춥니다.
+  //  · 휴지통에 들어가면 수정 날짜 내림차순(최근 항목이 맨 위)
+  //  · 휴지통에서 나오면 일반 화면 기본 정렬(이름 오름차순)
+  useEffect(() => {
+    const prevMode = prevModeRef.current;
+    if (prevMode === mode) return;
+    prevModeRef.current = mode;
+    if (mode === 'trash') {
+      setSortField('updatedAt');
+      setSortDir('desc');
+    } else if (prevMode === 'trash') {
+      setSortField('name');
+      setSortDir('asc');
+    }
+  }, [mode]);
+
   const toggleSort = (field: SortField) => {
     if (sortField === field) {
+
       setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'));
     } else {
       setSortField(field);
@@ -602,6 +641,12 @@ export function FileExplorer({
   const handleMoveConfirm = async (targetParentId: string) => {
     if (!moveTargets || moveTargets.length === 0) return;
     await onMoveNodes(moveTargets, targetParentId);
+    // 선택 모드에서 이동한 경우: 모달 기록이 벗겨진 popstate 에서 선택 모드도 닫습니다.
+    if (selectionMode) {
+      exitSelectionAfterMoveRef.current = true;
+      setMoveTargets(null);
+      return;
+    }
     setMoveTargets(null);
     exitSelectionMode();
   };
@@ -1668,6 +1713,19 @@ export function FileExplorer({
     Boolean(moveTargets && moveTargets.length > 0),
     () => setMoveTargets(null)
   );
+  // 다중 선택 모드도 뒤로 가기로 닫히게 연동합니다.
+  useHistoryOverlay('file-select', selectionMode, exitSelectionMode);
+  // 선택 모드에서「이동」을 마친 뒤 모달 기록이 벗겨진 popstate 에서 선택 모드도 닫습니다.
+  useEffect(() => {
+    const onPop = () => {
+      if (!exitSelectionAfterMoveRef.current) return;
+      exitSelectionAfterMoveRef.current = false;
+      setSelectionMode(false);
+      setSelectedIds(new Set());
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
 
   return (
     <div
@@ -1943,7 +2001,7 @@ export function FileExplorer({
             <button
               key={tab.id}
               type="button"
-              onClick={() => setCategory(tab.id)}
+              onClick={() => selectCategoryTab(tab.id)}
               className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
                 category === tab.id
                   ? 'bg-white text-slate-900 shadow-xs'

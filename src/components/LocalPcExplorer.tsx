@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   ArrowUpDown,
   CheckCircle2,
+  CheckSquare,
   ChevronRight,
   Cloud,
   Download,
@@ -15,6 +16,7 @@ import {
   Folder,
   FolderInput,
   FolderPlus,
+  GripVertical,
   HardDrive,
   Laptop,
   LayoutGrid,
@@ -62,14 +64,17 @@ import {
   type LocalStatus,
   type LocalTrashItem,
 } from '../lib/localServerApi';
+import type { FileCategory } from '../types/nas';
 import {
   formatBytes,
   getFileCategory,
   isImagePreviewable,
   isPdfPreviewable,
   isTextPreviewable,
+  isVideoFile,
   SCHEMA_LIMITS,
 } from '../lib/validation';
+import type { ToastOptions } from './ToastNotification';
 import { isAbortError } from '../lib/downloadTransfer';
 import {
   isBamHistoryState,
@@ -160,6 +165,62 @@ const VIDEO_UNSUPPORTED_EXTENSIONS = new Set(['mkv']);
 // PC 서버가 영상 스트리밍 패치 전(404/405)일 때 Blob URL 폴백 상한
 const MAX_VIDEO_BLOB_FALLBACK_BYTES = 100 * 1024 * 1024;
 
+// 필터 탭은 「전체 · 문서 · 이미지 · 동영상」 4개만 둡니다. (경남회관 NAS 최신 구성과 동일)
+const LOCAL_CATEGORY_TABS: { id: FileCategory; label: string }[] = [
+  { id: 'all', label: '전체' },
+  { id: 'document', label: '문서' },
+  { id: 'image', label: '이미지' },
+  { id: 'video', label: '동영상' },
+];
+
+// 내부 폴더로 끌어 이동할 때만 쓰는 커스텀 MIME (외부 파일 업로드 드롭과 구분)
+const LOCAL_DRAG_MIME = 'application/x-bam-local-paths';
+// 마우스 롱프레스(길게 눌러 선택) 시간과 허용 흔들림
+const LONG_PRESS_MS = 480;
+const LONG_PRESS_MOVE_TOLERANCE = 8;
+// 모바일 터치: 항목 본문을 길게 누르면(320ms) 선택 모드로 진입하고,
+// 드래그 이동은 ⋮⋮ 핸들을 누른 뒤 10px 이상 끌 때만 시작합니다.
+const TOUCH_LONG_PRESS_MS = 320;
+const TOUCH_DRAG_START_DISTANCE = 10;
+
+type LocalTrashSortField = 'name' | 'size' | 'deleted';
+
+// 안드로이드 Chrome 터치 드래그 제스처 상태 (pointercancel과 무관하게 touch 이벤트로 끝까지 추적)
+type LocalTouchDragGesture = {
+  touchId: number;
+  item: LocalItem;
+  startX: number;
+  startY: number;
+  lastX: number;
+  lastY: number;
+  armed: boolean;
+  dragging: boolean;
+  fromHandle: boolean;
+  paths: string[];
+  hoverKey: string | null;
+  hoverDestPath: string | null;
+  timer: number | null;
+  moveHandler: ((ev: TouchEvent) => void) | null;
+  endHandler: ((ev: TouchEvent) => void) | null;
+  cancelHandler: ((ev: TouchEvent) => void) | null;
+};
+
+/** 터치 기기(안드로이드·iOS·터치 노트북)인지 감지 — 터치에서는 HTML5 draggable을 끕니다. */
+const detectTouchInput = (): boolean => {
+  if (typeof window === 'undefined') return false;
+  try {
+    if (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches) {
+      return true;
+    }
+  } catch {
+    /* ignore */
+  }
+  return (
+    'ontouchstart' in window &&
+    (typeof navigator !== 'undefined' ? navigator.maxTouchPoints ?? 0 : 0) > 0
+  );
+};
+
 // isTextPreviewable 은 mime 에 'xml' 포함 여부를 보는데 Office(openxmlformats)·HWP 까지
 // 텍스트로 잡히므로, 로컬 미리보기에서는 이런 바이너리 문서를 텍스트에서 제외합니다.
 const BINARY_DOCUMENT_EXTENSIONS = new Set([
@@ -203,8 +264,7 @@ function LocalItemIcon({
   className?: string;
 }) {
   if (item.kind === 'folder') return <Folder className={`${className} text-violet-600`} />;
-  const ext = fileExtensionOf(item.name);
-  if (VIDEO_PREVIEW_EXTENSIONS.has(ext) || VIDEO_UNSUPPORTED_EXTENSIONS.has(ext)) {
+  if (isVideoFile(item.mime_type, item.name)) {
     return <Film className={`${className} text-rose-500`} />;
   }
   const cat = getFileCategory('file', item.mime_type, item.name);
@@ -713,7 +773,7 @@ export interface LocalPcExplorerProps {
   workspaceId?: string;
   serverUrl: string;
   getIdToken: (forceRefresh?: boolean) => Promise<string>;
-  onToast: (message: string, tone?: 'default' | 'error') => void;
+  onToast: (message: string, tone?: 'default' | 'error', options?: ToastOptions) => void;
   onStatusChange?: (status: LocalStatus | null) => void;
   /** 요청 중 서버가 꺼진 것을 감지했을 때 (App이 health를 다시 확인) */
   onConnectionLost?: () => void;
@@ -783,6 +843,38 @@ export function LocalPcExplorer({
   const [sortField, setSortField] = useState<LocalSortField>('name');
   const [sortOrder, setSortOrder] = useState<LocalSortOrder>('asc');
   const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
+  const [category, setCategory] = useState<FileCategory>('all');
+
+  // 휴지통 기본 정렬: 삭제(수정) 시각 내림차순 → 최근에 옮긴 항목이 맨 위
+  const [trashSortField, setTrashSortField] = useState<LocalTrashSortField>('deleted');
+  const [trashSortOrder, setTrashSortOrder] = useState<LocalSortOrder>('desc');
+  const prevModeRef = useRef(mode);
+
+  // 다중 선택 모드 (길게 누르기 또는 선택 버튼으로 진입, 상단 선택 바에서 이동·휴지통·취소)
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedPaths, setSelectedPaths] = useState<Set<string>>(new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkError, setBulkError] = useState<string | null>(null);
+
+  // 드래그로 이동: 드래그 중인 경로 목록과 드롭 하이라이트 대상 키
+  const [draggingPaths, setDraggingPaths] = useState<string[]>([]);
+  const [dragOverKey, setDragOverKey] = useState<string | null>(null);
+  const dragPathsRef = useRef<string[] | null>(null);
+
+  // 길게 눌러 선택(롱프레스)
+  const longPressTimerRef = useRef<number | null>(null);
+  const longPressStartRef = useRef<{ x: number; y: number; pointerId: number } | null>(null);
+  const longPressTriggeredRef = useRef(false);
+  const longPressClickResetRef = useRef<number | null>(null);
+  // 터치 드래그 이동 상태
+  const [touchDrag, setTouchDrag] = useState<{ x: number; y: number; label: string } | null>(null);
+  const touchGestureRef = useRef<LocalTouchDragGesture | null>(null);
+  // 터치 입력에서는 HTML5 draggable을 끕니다(안드로이드 Chrome 기본 드래그·진동·pointercancel 차단).
+  const [touchUi, setTouchUi] = useState<boolean>(() => detectTouchInput());
+  // Shift+클릭 범위 선택 기준이 되는 마지막으로 클릭·체크한 항목
+  const lastAnchorPathRef = useRef<string | null>(null);
+  // 선택 모드에서「이동」모달을 확인한 뒤: 모달 기록이 벗겨진 popstate 에서 선택 모드 기록도 닫습니다.
+  const exitSelectionAfterMoveRef = useRef(false);
 
   const [serverModalOpen, setServerModalOpen] = useState(false);
 
@@ -1050,7 +1142,33 @@ export function LocalPcExplorer({
   const rootLabel = status?.root_label || PLACEHOLDER_ROOT_LABEL;
   const isInSubfolder = mode === 'drive' && currentPath !== '';
   const isSearchActive = mode === 'drive' && Boolean(searchQuery);
-  const displayItems = isSearchActive ? searchResults ?? [] : items;
+  // 폴더/파일 목록 + 「전체·문서·이미지·동영상」 타입 필터
+  const displayItems = useMemo(() => {
+    const base = isSearchActive ? searchResults ?? [] : items;
+    if (category === 'all') return base;
+    return base.filter(
+      (it) => it.kind === 'file' && getFileCategory('file', it.mime_type, it.name) === category
+    );
+  }, [isSearchActive, searchResults, items, category]);
+  // 지금 화면에 보이는 항목만 선택 대상으로 삼습니다. (필터·검색 결과 기준)
+  const selectedItems = useMemo(
+    () => displayItems.filter((it) => selectedPaths.has(it.path)),
+    [displayItems, selectedPaths]
+  );
+  const allVisibleSelected =
+    displayItems.length > 0 && displayItems.every((it) => selectedPaths.has(it.path));
+  // 휴지통 정렬 — 기본은 삭제 시각 내림차순(최근 항목이 맨 위)
+  const sortedTrashItems = useMemo(() => {
+    const dir = trashSortOrder === 'asc' ? 1 : -1;
+    return [...trashItems].sort((a, b) => {
+      let cmp = 0;
+      if (trashSortField === 'name') cmp = a.name.localeCompare(b.name, 'ko', { numeric: true });
+      else if (trashSortField === 'size') cmp = a.size - b.size;
+      else cmp = a.deleted_at - b.deleted_at;
+      if (cmp !== 0) return cmp * dir;
+      return a.name.localeCompare(b.name, 'ko', { numeric: true });
+    });
+  }, [trashItems, trashSortField, trashSortOrder]);
   const parentPath = useMemo(() => {
     if (!currentPath) return '';
     const idx = currentPath.lastIndexOf('/');
@@ -1144,6 +1262,11 @@ export function LocalPcExplorer({
   };
 
   const enterFolder = (path: string) => {
+    // 선택 모드에서는 폴더 이동 대신 선택만 해제합니다. (선택 기록이 남아 유령 뒤로 가기가 생기지 않게)
+    if (selectionMode) {
+      exitSelectionMode();
+      return;
+    }
     setSearchInput('');
     setSearchQuery('');
     setSearchResults(null);
@@ -1155,6 +1278,627 @@ export function LocalPcExplorer({
     }
     pushLocalFolderHistory(path);
     setCurrentPath(path);
+  };
+
+  /* ── 다중 선택 · 타입 필터 · 길게 누르기 · 드래그 이동 ─────────────── */
+
+  const exitSelectionMode = () => {
+    setSelectionMode(false);
+    setSelectedPaths(new Set());
+    setBulkError(null);
+  };
+
+  const toggleSelectMode = () => {
+    if (selectionMode) {
+      exitSelectionMode();
+      return;
+    }
+    setSelectedPaths(new Set());
+    setBulkError(null);
+    setSelectionMode(true);
+  };
+
+  const toggleSelectedPath = (path: string) => {
+    setSelectedPaths((prev) => {
+      const next = new Set(prev);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      return next;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    setSelectedPaths(allVisibleSelected ? new Set() : new Set(displayItems.map((it) => it.path)));
+  };
+
+  /** 필터 탭 전환: 「이미지·동영상」 탭은 그리드 보기로, 「전체·문서」 탭은 기본 목록 보기로 바꿉니다. */
+  const selectCategoryTab = (nextCategory: FileCategory) => {
+    if (nextCategory === category) return;
+    setCategory(nextCategory);
+    setViewMode(nextCategory === 'image' || nextCategory === 'video' ? 'grid' : 'list');
+  };
+
+  // 화면(일반 폴더 ↔ 휴지통)을 옮길 때 기본 정렬을 맞춥니다.
+  //  · 휴지통에 들어가면 삭제(수정) 시각 내림차순(최근 항목이 맨 위)
+  //  · 휴지통에서 나오면 일반 화면 기본 정렬(이름 오름차순)
+  useEffect(() => {
+    const prevMode = prevModeRef.current;
+    if (prevMode === mode) return;
+    prevModeRef.current = mode;
+    setSelectionMode(false);
+    setSelectedPaths(new Set());
+    setBulkError(null);
+    if (mode === 'trash') {
+      setTrashSortField('deleted');
+      setTrashSortOrder('desc');
+    } else if (prevMode === 'trash') {
+      setSortField('name');
+      setSortOrder('asc');
+    }
+  }, [mode]);
+
+  // 선택 모드에서「이동」모달을 확인한 뒤: 모달 기록이 벗겨진 popstate 에서 선택 모드 기록도 닫습니다.
+  useEffect(() => {
+    const onPop = () => {
+      if (!exitSelectionAfterMoveRef.current) return;
+      exitSelectionAfterMoveRef.current = false;
+      setSelectionMode(false);
+      setSelectedPaths(new Set());
+      setBulkError(null);
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
+  const handleSelectionMove = () => {
+    if (selectedItems.length === 0 || bulkBusy) return;
+    setMoveTargets(selectedItems);
+  };
+
+  /** 선택 항목을 한 번에 휴지통으로 이동 (7초 「취소하기」 토스트로 즉시 복원) */
+  const handleBulkTrash = async () => {
+    if (selectedItems.length === 0 || bulkBusy) return;
+    setBulkBusy(true);
+    setBulkError(null);
+    try {
+      const paths = selectedItems.map((it) => it.path);
+      const trashed = await trashLocal(ctx, paths);
+      const trashedIds = trashed.map((t) => t.id).filter(Boolean);
+      const count = trashed.length || paths.length;
+      exitSelectionMode();
+      onToastRef.current(`${count}개 항목을 휴지통으로 보냈습니다.`, 'default', {
+        action: {
+          label: '취소하기',
+          onClick: async () => {
+            try {
+              await restoreLocal(ctx, trashedIds);
+              onToastRef.current(`${count}개 항목을 복원했습니다.`);
+              await loadDrive({ silent: true });
+            } catch (err) {
+              onToastRef.current(localErrorMessage(err, '복원하지 못했습니다.'), 'error');
+            }
+          },
+        },
+      });
+      await loadDrive({ silent: true });
+    } catch (err) {
+      handleConnectionIfNeeded(err);
+      setBulkError(localErrorMessage(err, '휴지통으로 보내지 못했습니다.'));
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  /* ── 길게 눌러 선택(롱프레스) · 터치 드래그 이동 ──────────────────────── */
+
+  const vibrate = (ms: number) => {
+    try {
+      navigator.vibrate?.(ms);
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const findTouchById = (list: TouchList, id: number): Touch | null => {
+    for (let i = 0; i < list.length; i += 1) {
+      if (list[i].identifier === id) return list[i];
+    }
+    return null;
+  };
+
+  const releaseTouchGesture = (g: LocalTouchDragGesture) => {
+    if (g.timer !== null) {
+      window.clearTimeout(g.timer);
+      g.timer = null;
+    }
+    if (g.moveHandler) {
+      document.removeEventListener('touchmove', g.moveHandler);
+      g.moveHandler = null;
+    }
+    if (g.endHandler) {
+      document.removeEventListener('touchend', g.endHandler);
+      g.endHandler = null;
+    }
+    if (g.cancelHandler) {
+      document.removeEventListener('touchcancel', g.cancelHandler);
+      g.cancelHandler = null;
+    }
+    if (touchGestureRef.current === g) touchGestureRef.current = null;
+  };
+
+  const resetTouchVisualState = () => {
+    setTouchDrag(null);
+    setDraggingPaths([]);
+    setDragOverKey(null);
+    dragPathsRef.current = null;
+  };
+
+  const cancelTouchGesture = (g: LocalTouchDragGesture) => {
+    releaseTouchGesture(g);
+    resetTouchVisualState();
+  };
+
+  /** 길게 누르기 직후 브라우저가 보내는 click 한 번을 잠시 무시합니다. */
+  const swallowNextClickBriefly = () => {
+    longPressTriggeredRef.current = true;
+    if (longPressClickResetRef.current !== null) {
+      window.clearTimeout(longPressClickResetRef.current);
+    }
+    longPressClickResetRef.current = window.setTimeout(() => {
+      longPressTriggeredRef.current = false;
+      longPressClickResetRef.current = null;
+    }, 500);
+  };
+
+  const clearMouseLongPress = () => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+    longPressStartRef.current = null;
+  };
+
+  const clearLongPress = () => {
+    clearMouseLongPress();
+    const g = touchGestureRef.current;
+    if (g) cancelTouchGesture(g);
+  };
+
+  /** 손가락 아래의 드롭 대상(하위 폴더 행/카드 · 뒤로 가기 · 빵부스러기)을 찾습니다. */
+  const findDropTargetAt = (clientX: number, clientY: number) => {
+    const el = document.elementFromPoint(clientX, clientY);
+    const targetEl =
+      el && typeof el.closest === 'function'
+        ? (el.closest('[data-drop-folder-path]') as HTMLElement | null)
+        : null;
+    if (!targetEl) return null;
+    const destPath = targetEl.getAttribute('data-drop-folder-path');
+    const key = targetEl.getAttribute('data-drop-target-key') || destPath;
+    if (destPath === null || !key) return null;
+    return { key, destPath };
+  };
+
+  const updateTouchDragHover = (
+    g: LocalTouchDragGesture,
+    clientX: number,
+    clientY: number
+  ) => {
+    const label =
+      g.paths.length > 1 ? `📦 ${g.paths.length}개 이동 중` : `📦 ${g.item.name}`;
+    const vw = window.innerWidth || document.documentElement.clientWidth;
+    const vh = window.innerHeight || document.documentElement.clientHeight;
+    let estWidth = 0;
+    for (const ch of label) {
+      estWidth += (ch.codePointAt(0) ?? 0) > 0x2e80 ? 13 : 7.5;
+    }
+    const half = Math.min(240, 26 + estWidth) / 2 + 6;
+    const bx = Math.min(Math.max(clientX, half), Math.max(half, vw - half));
+    const by = Math.min(Math.max(clientY, 52), Math.max(52, vh - 8));
+    setTouchDrag({ x: Math.round(bx), y: Math.round(by), label });
+    const hit = findDropTargetAt(clientX, clientY);
+    let key: string | null = null;
+    let destPath: string | null = null;
+    if (hit && canDropTo(hit.destPath, g.paths)) {
+      key = hit.key;
+      destPath = hit.destPath;
+    }
+    g.hoverKey = key;
+    g.hoverDestPath = destPath;
+    setDragOverKey((prev) => (prev === key ? prev : key));
+  };
+
+  const startTouchDrag = (g: LocalTouchDragGesture, clientX: number, clientY: number) => {
+    // 드래그 이동은 ⋮⋮ 핸들에서 시작한 터치 제스처에서만 허용합니다.
+    if (!g.fromHandle) return;
+    if (mode !== 'drive') return;
+    const latest = displayItems.find((it) => it.path === g.item.path) ?? g.item;
+    const paths =
+      selectionMode && selectedPaths.has(latest.path) && selectedItems.length > 0
+        ? selectedItems.map((it) => it.path)
+        : [latest.path];
+    if (paths.length === 0) return;
+    g.dragging = true;
+    g.paths = paths;
+    g.item = latest;
+    dragPathsRef.current = paths;
+    setDraggingPaths(paths);
+    setDragOverKey(null);
+    vibrate(10);
+    try {
+      window.getSelection()?.removeAllRanges();
+    } catch {
+      /* ignore */
+    }
+    updateTouchDragHover(g, clientX, clientY);
+  };
+
+  const finishTouchDrag = async (
+    g: LocalTouchDragGesture,
+    clientX: number,
+    clientY: number,
+    cancelled: boolean
+  ) => {
+    const paths = [...g.paths];
+    let destPath: string | null = null;
+    if (!cancelled) {
+      const hit = findDropTargetAt(clientX, clientY);
+      if (hit && canDropTo(hit.destPath, paths)) destPath = hit.destPath;
+      else if (!hit && g.hoverDestPath && canDropTo(g.hoverDestPath, paths)) destPath = g.hoverDestPath;
+    }
+    releaseTouchGesture(g);
+    resetTouchVisualState();
+    swallowNextClickBriefly();
+    if (cancelled || destPath === null) return;
+    await moveItemsToFolder(paths, destPath);
+  };
+
+  const attachTouchTracking = (g: LocalTouchDragGesture) => {
+    const onMove = (ev: TouchEvent) => {
+      if (touchGestureRef.current !== g) return;
+      const t = findTouchById(ev.touches, g.touchId);
+      if (!t) return;
+      const x = t.clientX;
+      const y = t.clientY;
+      g.lastX = x;
+      g.lastY = y;
+      const dist = Math.hypot(x - g.startX, y - g.startY);
+      if (!g.armed && !g.dragging) {
+        if (dist >= LONG_PRESS_MOVE_TOLERANCE) cancelTouchGesture(g);
+        return;
+      }
+      if (ev.cancelable) ev.preventDefault();
+      if (g.dragging) {
+        updateTouchDragHover(g, x, y);
+        return;
+      }
+      if (g.fromHandle && dist >= TOUCH_DRAG_START_DISTANCE) startTouchDrag(g, x, y);
+    };
+
+    const onEnd = (ev: TouchEvent) => {
+      if (touchGestureRef.current !== g) return;
+      const t = findTouchById(ev.changedTouches, g.touchId) || findTouchById(ev.touches, g.touchId);
+      const x = t ? t.clientX : g.lastX;
+      const y = t ? t.clientY : g.lastY;
+      if (g.dragging) {
+        void finishTouchDrag(g, x, y, false);
+        return;
+      }
+      if (g.armed && !g.fromHandle) swallowNextClickBriefly();
+      cancelTouchGesture(g);
+    };
+
+    const onCancel = (ev: TouchEvent) => {
+      if (touchGestureRef.current !== g) return;
+      const t = findTouchById(ev.changedTouches, g.touchId);
+      if (g.dragging) {
+        void finishTouchDrag(g, t ? t.clientX : g.lastX, t ? t.clientY : g.lastY, true);
+        return;
+      }
+      cancelTouchGesture(g);
+    };
+
+    g.moveHandler = onMove;
+    g.endHandler = onEnd;
+    g.cancelHandler = onCancel;
+    document.addEventListener('touchmove', onMove, { passive: false });
+    document.addEventListener('touchend', onEnd, { passive: false });
+    document.addEventListener('touchcancel', onCancel, { passive: false });
+  };
+
+  /** 항목 본문 터치: 320ms 길게 누르면 선택 모드로 진입하고 해당 항목을 체크합니다. */
+  const handleItemTouchStart = (e: React.TouchEvent, item: LocalItem) => {
+    if (e.touches.length !== 1) return;
+    const el = e.target as HTMLElement | null;
+    if (
+      el &&
+      typeof el.closest === 'function' &&
+      el.closest('button, a, input, textarea, select, [role="button"], [data-drag-handle]')
+    ) {
+      return;
+    }
+    if (!touchUi) setTouchUi(true);
+    clearLongPress();
+    longPressTriggeredRef.current = false;
+    const t = e.touches[0];
+    const g: LocalTouchDragGesture = {
+      touchId: t.identifier,
+      item,
+      startX: t.clientX,
+      startY: t.clientY,
+      lastX: t.clientX,
+      lastY: t.clientY,
+      armed: false,
+      dragging: false,
+      fromHandle: false,
+      paths: [],
+      hoverKey: null,
+      hoverDestPath: null,
+      timer: null,
+      moveHandler: null,
+      endHandler: null,
+      cancelHandler: null,
+    };
+    touchGestureRef.current = g;
+    attachTouchTracking(g);
+    g.timer = window.setTimeout(() => {
+      g.timer = null;
+      if (touchGestureRef.current !== g) return;
+      g.armed = true;
+      setSelectedPaths((prev) => {
+        const next = new Set(prev);
+        next.add(item.path);
+        return next;
+      });
+      setSelectionMode(true);
+      setBulkError(null);
+      lastAnchorPathRef.current = item.path;
+      swallowNextClickBriefly();
+      vibrate(15);
+      try {
+        window.getSelection()?.removeAllRanges();
+      } catch {
+        /* ignore */
+      }
+    }, TOUCH_LONG_PRESS_MS);
+  };
+
+  /** ⋮⋮ 드래그 핸들 터치: 누른 채 10px 이상 끌면 드래그 이동을 시작합니다. */
+  const handleDragHandleTouchStart = (e: React.TouchEvent, item: LocalItem) => {
+    e.stopPropagation();
+    if (e.touches.length !== 1) return;
+    if (mode !== 'drive') return;
+    if (!touchUi) setTouchUi(true);
+    clearLongPress();
+    longPressTriggeredRef.current = false;
+    const t = e.touches[0];
+    const g: LocalTouchDragGesture = {
+      touchId: t.identifier,
+      item,
+      startX: t.clientX,
+      startY: t.clientY,
+      lastX: t.clientX,
+      lastY: t.clientY,
+      armed: true,
+      dragging: false,
+      fromHandle: true,
+      paths: [],
+      hoverKey: null,
+      hoverDestPath: null,
+      timer: null,
+      moveHandler: null,
+      endHandler: null,
+      cancelHandler: null,
+    };
+    touchGestureRef.current = g;
+    attachTouchTracking(g);
+  };
+
+  const handleDragHandleClick = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+  };
+
+  /** 마우스 포인터: 길게 누르면 선택 모드 진입 (터치는 네이티브 touch 이벤트로 처리) */
+  const handleItemPointerDown = (e: React.PointerEvent, item: LocalItem) => {
+    if (e.pointerType === 'touch') return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (e.pointerType === 'mouse' && touchUi) setTouchUi(false);
+    if (selectionMode) return;
+    const el = e.target as HTMLElement | null;
+    if (
+      el &&
+      typeof el.closest === 'function' &&
+      el.closest('button, a, input, textarea, select, [role="button"], [data-drag-handle]')
+    ) {
+      return;
+    }
+    clearMouseLongPress();
+    longPressTriggeredRef.current = false;
+    const start = { x: e.clientX, y: e.clientY, pointerId: e.pointerId };
+    longPressStartRef.current = start;
+    longPressTimerRef.current = window.setTimeout(() => {
+      longPressTimerRef.current = null;
+      if (longPressStartRef.current !== start) return;
+      longPressStartRef.current = null;
+      longPressTriggeredRef.current = true;
+      if (!selectionMode) {
+        setSelectedPaths(new Set([item.path]));
+        setSelectionMode(true);
+        setBulkError(null);
+      }
+      lastAnchorPathRef.current = item.path;
+      swallowNextClickBriefly();
+      vibrate(15);
+      try {
+        window.getSelection()?.removeAllRanges();
+      } catch {
+        /* ignore */
+      }
+    }, LONG_PRESS_MS);
+  };
+
+  const handleItemPointerMove = (e: React.PointerEvent) => {
+    if (e.pointerType === 'touch') return;
+    const start = longPressStartRef.current;
+    if (!start || e.pointerId !== start.pointerId) return;
+    if (Math.hypot(e.clientX - start.x, e.clientY - start.y) >= LONG_PRESS_MOVE_TOLERANCE) {
+      clearMouseLongPress();
+    }
+  };
+
+  const handleItemPointerEnd = (e: React.PointerEvent) => {
+    if (e.pointerType === 'touch') return;
+    const start = longPressStartRef.current;
+    if (!start || e.pointerId !== start.pointerId) return;
+    clearMouseLongPress();
+  };
+
+  /** 롱프레스 직후 발생하는 click 한 번을 무시합니다. */
+  const consumeLongPressClick = () => {
+    if (longPressTriggeredRef.current) {
+      longPressTriggeredRef.current = false;
+      if (longPressClickResetRef.current !== null) {
+        window.clearTimeout(longPressClickResetRef.current);
+        longPressClickResetRef.current = null;
+      }
+      return true;
+    }
+    return false;
+  };
+
+  useEffect(() => {
+    return () => {
+      if (longPressTimerRef.current !== null) window.clearTimeout(longPressTimerRef.current);
+      if (longPressClickResetRef.current !== null) {
+        window.clearTimeout(longPressClickResetRef.current);
+      }
+      const g = touchGestureRef.current;
+      if (g) releaseTouchGesture(g);
+    };
+  }, []);
+
+  /* ── 드래그로 이동 (데스크톱 HTML5 drag) ──────────────────────────── */
+
+  const isInternalItemDrag = (e: React.DragEvent) => {
+    if (dragPathsRef.current && dragPathsRef.current.length > 0) return true;
+    const types = e.dataTransfer?.types;
+    if (!types) return false;
+    return Array.from(types).includes(LOCAL_DRAG_MIME);
+  };
+
+  /** paths 항목들을 destPath 폴더로 옮길 수 있는지 검사합니다. (자기 자신·자기 하위 폴더·같은 위치 금지) */
+  const canDropTo = (destPath: string, paths: string[]): boolean => {
+    if (mode !== 'drive' || paths.length === 0) return false;
+    for (const p of paths) {
+      if (destPath === p) return false;
+      if (p !== '' && destPath.startsWith(`${p}/`)) return false;
+    }
+    const byPath = new Map(items.map((it) => [it.path, it]));
+    const movable = paths.some((p) => {
+      const it = byPath.get(p);
+      if (it) return it.parent !== destPath;
+      return currentPath !== destPath;
+    });
+    return movable;
+  };
+
+  const resetDragState = () => {
+    dragPathsRef.current = null;
+    setDraggingPaths([]);
+    setDragOverKey(null);
+  };
+
+  const handleItemDragStart = (e: React.DragEvent, item: LocalItem) => {
+    clearLongPress();
+    if (mode !== 'drive') {
+      e.preventDefault();
+      return;
+    }
+    const paths =
+      selectionMode && selectedPaths.has(item.path) && selectedItems.length > 0
+        ? selectedItems.map((it) => it.path)
+        : [item.path];
+    if (paths.length === 0) {
+      e.preventDefault();
+      return;
+    }
+    dragPathsRef.current = paths;
+    setDraggingPaths(paths);
+    setDragOverKey(null);
+    e.dataTransfer.effectAllowed = 'move';
+    try {
+      e.dataTransfer.setData(LOCAL_DRAG_MIME, JSON.stringify(paths));
+      e.dataTransfer.setData(
+        'text/plain',
+        paths.length === 1 ? item.name : `${item.name} 외 ${paths.length - 1}개`
+      );
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const handleItemDragEnd = () => {
+    resetDragState();
+  };
+
+  const handleDragOverTarget = (e: React.DragEvent, key: string, destPath: string) => {
+    if (!isInternalItemDrag(e)) return; // 외부 파일 드래그는 업로드 드롭존이 처리
+    const paths = dragPathsRef.current ?? [];
+    if (!canDropTo(destPath, paths)) {
+      if (dragOverKey === key) setDragOverKey(null);
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = 'move';
+    if (dragOverKey !== key) setDragOverKey(key);
+  };
+
+  const handleDragLeaveTarget = (e: React.DragEvent, key: string) => {
+    const next = e.relatedTarget as Node | null;
+    if (next && e.currentTarget.contains(next)) return;
+    if (dragOverKey === key) setDragOverKey(null);
+  };
+
+  /** 경로 목록을 destPath 폴더로 이동하고 목록을 새로 고칩니다. (드래그·터치 공통) */
+  const moveItemsToFolder = async (paths: string[], destPath: string) => {
+    if (!canDropTo(destPath, paths)) return;
+    const byPath = new Map(items.map((it) => [it.path, it]));
+    const targets = paths.filter((p) => {
+      const it = byPath.get(p);
+      return it ? it.parent !== destPath : currentPath !== destPath;
+    });
+    if (targets.length === 0) return;
+    try {
+      await moveLocal(ctx, targets, destPath);
+      onToastRef.current(
+        `${targets.length}개 항목을 '${folderLabelOfPath(destPath)}'(으)로 옮겼습니다.`
+      );
+      if (selectionMode) exitSelectionMode();
+      await loadDrive({ silent: true });
+    } catch (err) {
+      handleConnectionIfNeeded(err);
+      onToastRef.current(localErrorMessage(err, '이동하지 못했습니다.'), 'error');
+    }
+  };
+
+  const handleDropOnTarget = async (e: React.DragEvent, destPath: string) => {
+    if (!isInternalItemDrag(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    let paths: string[] = [];
+    const raw = e.dataTransfer.getData(LOCAL_DRAG_MIME) || '';
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) paths = parsed.filter((v): v is string => typeof v === 'string');
+      } catch {
+        paths = [];
+      }
+    }
+    if (paths.length === 0 && dragPathsRef.current) paths = [...dragPathsRef.current];
+    resetDragState();
+    await moveItemsToFolder(paths, destPath);
   };
 
   const handleRescan = async () => {
@@ -1221,6 +1965,8 @@ export function LocalPcExplorer({
 
   const handleMoved = async (destPath: string) => {
     const count = moveTargets?.length ?? 0;
+    // 선택 모드에서 이동한 경우: 모달 기록이 벗겨진 popstate 에서 선택 모드도 닫습니다.
+    if (selectionMode) exitSelectionAfterMoveRef.current = true;
     setMoveTargets(null);
     onToast(`${count}개 항목을 '${folderLabelOfPath(destPath)}'(으)로 옮겼습니다.`);
     await loadDrive({ silent: true });
@@ -1230,8 +1976,22 @@ export function LocalPcExplorer({
     if (busyPath) return;
     setBusyPath(item.path);
     try {
-      await trashLocal(ctx, [item.path]);
-      onToast(`'${item.name}'을(를) 휴지통으로 보냈습니다.`);
+      const trashed = await trashLocal(ctx, [item.path]);
+      const trashedIds = trashed.map((t) => t.id).filter(Boolean);
+      onToastRef.current(`'${item.name}'을(를) 휴지통으로 보냈습니다.`, 'default', {
+        action: {
+          label: '취소하기',
+          onClick: async () => {
+            try {
+              await restoreLocal(ctx, trashedIds);
+              onToastRef.current(`'${item.name}'을(를) 복원했습니다.`);
+              await loadDrive({ silent: true });
+            } catch (err) {
+              onToastRef.current(localErrorMessage(err, '복원하지 못했습니다.'), 'error');
+            }
+          },
+        },
+      });
       await loadDrive({ silent: true });
     } catch (err) {
       handleConnectionIfNeeded(err);
@@ -1646,8 +2406,52 @@ export function LocalPcExplorer({
     setPendingUpload(null)
   );
   useHistoryOverlay('local-server', serverModalOpen, () => setServerModalOpen(false));
+  // 다중 선택 모드도 뒤로 가기로 닫히게 연동합니다. (선택 바 「취소」도 기록을 깔끔하게 벗김)
+  useHistoryOverlay('local-select', selectionMode && mode === 'drive', exitSelectionMode, {
+    active: mode === 'drive',
+  });
 
-  const handleItemClick = (item: LocalItem) => {
+  /** 항목 클릭 한 번 공통 처리
+   *  · 일반 클릭 = 바로 열기(폴더 진입 / 파일 미리보기)
+   *  · Ctrl(Cmd)+클릭 = 개별 선택(선택 모드가 아니면 선택 모드로 진입)
+   *  · Shift+클릭 = 마지막으로 클릭한 기준 항목부터 현재 항목까지 범위 선택 */
+  const handleItemClick = (e: React.MouseEvent, item: LocalItem) => {
+    if (consumeLongPressClick()) return;
+    const index = displayItems.findIndex((it) => it.path === item.path);
+    if (e.shiftKey) {
+      e.preventDefault();
+      const anchorPath = lastAnchorPathRef.current;
+      const anchorIndex = anchorPath ? displayItems.findIndex((it) => it.path === anchorPath) : -1;
+      if (anchorIndex >= 0 && index >= 0) {
+        const [from, to] = anchorIndex <= index ? [anchorIndex, index] : [index, anchorIndex];
+        setSelectedPaths(new Set(displayItems.slice(from, to + 1).map((it) => it.path)));
+        setSelectionMode(true);
+        setBulkError(null);
+        return;
+      }
+      setSelectedPaths(new Set([item.path]));
+      setSelectionMode(true);
+      lastAnchorPathRef.current = item.path;
+      return;
+    }
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault();
+      if (selectionMode) {
+        toggleSelectedPath(item.path);
+      } else {
+        setSelectedPaths(new Set([item.path]));
+        setSelectionMode(true);
+        setBulkError(null);
+      }
+      lastAnchorPathRef.current = item.path;
+      return;
+    }
+    if (selectionMode) {
+      toggleSelectedPath(item.path);
+      lastAnchorPathRef.current = item.path;
+      return;
+    }
+    lastAnchorPathRef.current = item.path;
     if (item.kind === 'folder') {
       enterFolder(item.path);
       return;
@@ -1790,7 +2594,14 @@ export function LocalPcExplorer({
         <button
           type="button"
           onClick={() => enterFolder(parentPath)}
-          className="w-full flex items-center gap-2.5 px-4 py-3 bg-slate-50/70 hover:bg-violet-50/60 border-b border-slate-200 text-left transition-colors"
+          data-drop-target-key="back"
+          data-drop-folder-path={parentPath}
+          onDragOver={(e) => handleDragOverTarget(e, 'back', parentPath)}
+          onDragLeave={(e) => handleDragLeaveTarget(e, 'back')}
+          onDrop={(e) => void handleDropOnTarget(e, parentPath)}
+          className={`w-full flex items-center gap-2.5 px-4 py-3 bg-slate-50/70 hover:bg-violet-50/60 border-b border-slate-200 text-left transition-colors ${
+            dragOverKey === 'back' ? 'ring-2 ring-inset ring-violet-500 bg-violet-50' : ''
+          }`}
         >
           <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-violet-100 text-violet-700 shrink-0">
             <ArrowLeft className="w-5 h-5" />
@@ -1861,6 +2672,8 @@ export function LocalPcExplorer({
             const sizeLabel = isFolder ? localFolderSizeCompact(item) : formatBytes(item.size);
             const cellLabel = isFolder ? localFolderSizeCell(item) : formatBytes(item.size);
             const shortDate = formatLocalShortDate(item.modified_at);
+            const isChecked = selectionMode && selectedPaths.has(item.path);
+            const isDragging = draggingPaths.includes(item.path);
             const parentLabel = isSearchActive
               ? item.parent
                 ? folderLabelOfPath(item.parent)
@@ -1869,14 +2682,65 @@ export function LocalPcExplorer({
             return (
               <tr
                 key={item.path}
-                onClick={() => handleItemClick(item)}
-                className="hover:bg-slate-50 transition-colors cursor-pointer"
+                data-node-path={item.path}
+                {...(isFolder
+                  ? { 'data-drop-target-key': item.path, 'data-drop-folder-path': item.path }
+                  : {})}
+                onDragOver={
+                  isFolder ? (e) => handleDragOverTarget(e, item.path, item.path) : undefined
+                }
+                onDragLeave={isFolder ? (e) => handleDragLeaveTarget(e, item.path) : undefined}
+                onDrop={isFolder ? (e) => void handleDropOnTarget(e, item.path) : undefined}
+                onTouchStart={(e) => handleItemTouchStart(e, item)}
+                onPointerDown={(e) => handleItemPointerDown(e, item)}
+                onPointerMove={handleItemPointerMove}
+                onPointerUp={handleItemPointerEnd}
+                onPointerCancel={handleItemPointerEnd}
+                onClick={(e) => handleItemClick(e, item)}
+                style={isDragging ? { touchAction: 'none' } : undefined}
+                className={`transition-colors cursor-pointer nas-drag-item ${
+                  dragOverKey === item.path
+                    ? 'bg-violet-50 ring-2 ring-inset ring-violet-500'
+                    : isChecked
+                      ? 'bg-violet-50/70'
+                      : 'hover:bg-slate-50'
+                } ${isDragging ? 'opacity-60' : ''}`}
               >
                 <td className="py-2.5 pl-4 pr-2 min-w-0">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="shrink-0 inline-flex">
-                      <LocalItemIcon item={item} className="w-4 h-4" />
-                    </span>
+                  <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
+                    <button
+                      type="button"
+                      data-drag-handle={item.path}
+                      draggable={!touchUi}
+                      onDragStart={(e) => handleItemDragStart(e, item)}
+                      onDragEnd={handleItemDragEnd}
+                      aria-label={`${item.name} 끌어서 이동`}
+                      title="잡아서 폴더로 끌어 이동"
+                      onTouchStart={(e) => handleDragHandleTouchStart(e, item)}
+                      onClick={handleDragHandleClick}
+                      onContextMenu={(e) => e.preventDefault()}
+                      style={{ touchAction: 'none' }}
+                      className="nas-drag-handle -ml-1 inline-flex shrink-0 items-center justify-center p-1 sm:p-1.5 text-slate-400 hover:text-slate-900 rounded-md cursor-grab active:cursor-grabbing"
+                    >
+                      <GripVertical className="w-3.5 h-3.5" />
+                    </button>
+                    {selectionMode ? (
+                      <input
+                        type="checkbox"
+                        checked={isChecked}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={() => {
+                          toggleSelectedPath(item.path);
+                          lastAnchorPathRef.current = item.path;
+                        }}
+                        aria-label={`${item.name} 선택`}
+                        className="h-4 w-4 shrink-0 rounded border-slate-300 accent-violet-600 cursor-pointer"
+                      />
+                    ) : (
+                      <span className="shrink-0 inline-flex">
+                        <LocalItemIcon item={item} className="w-4 h-4" />
+                      </span>
+                    )}
                     <div className="min-w-0 flex-1">
                       <p className="text-sm font-medium text-slate-900 truncate" title={item.name}>
                         {item.name}
@@ -1924,7 +2788,7 @@ export function LocalPcExplorer({
                   className="py-2 sm:py-2.5 pl-0.5 pr-1 sm:pl-1 sm:pr-3 text-right whitespace-nowrap"
                   onClick={(e) => e.stopPropagation()}
                 >
-                  {renderDriveActions(item)}
+                  {selectionMode ? null : renderDriveActions(item)}
                 </td>
               </tr>
             );
@@ -1938,16 +2802,70 @@ export function LocalPcExplorer({
     <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
       {displayItems.map((item) => {
         const isFolder = item.kind === 'folder';
+        const isChecked = selectionMode && selectedPaths.has(item.path);
+        const isDragging = draggingPaths.includes(item.path);
         return (
           <div
             key={item.path}
-            onClick={() => handleItemClick(item)}
-            className="bg-white border border-slate-200 hover:border-violet-300 rounded-xl p-3 flex flex-col gap-2 cursor-pointer transition-colors"
+            data-node-path={item.path}
+            {...(isFolder
+              ? { 'data-drop-target-key': item.path, 'data-drop-folder-path': item.path }
+              : {})}
+            onDragOver={
+              isFolder ? (e) => handleDragOverTarget(e, item.path, item.path) : undefined
+            }
+            onDragLeave={isFolder ? (e) => handleDragLeaveTarget(e, item.path) : undefined}
+            onDrop={isFolder ? (e) => void handleDropOnTarget(e, item.path) : undefined}
+            onTouchStart={(e) => handleItemTouchStart(e, item)}
+            onPointerDown={(e) => handleItemPointerDown(e, item)}
+            onPointerMove={handleItemPointerMove}
+            onPointerUp={handleItemPointerEnd}
+            onPointerCancel={handleItemPointerEnd}
+            onClick={(e) => handleItemClick(e, item)}
+            style={isDragging ? { touchAction: 'none' } : undefined}
+            className={`bg-white border rounded-xl p-3 flex flex-col gap-2 cursor-pointer transition-colors nas-drag-item ${
+              dragOverKey === item.path
+                ? 'border-violet-500 ring-2 ring-violet-500 bg-violet-50'
+                : isChecked
+                  ? 'border-violet-500 ring-1 ring-violet-500/20 bg-violet-50/40'
+                  : 'border-slate-200 hover:border-violet-300'
+            } ${isDragging ? 'opacity-60' : ''}`}
           >
             <div className="flex items-start justify-between gap-2">
-              <span className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-violet-50 border border-violet-100 shrink-0">
-                <LocalItemIcon item={item} className="w-5 h-5" />
-              </span>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <button
+                  type="button"
+                  data-drag-handle={item.path}
+                  draggable={!touchUi}
+                  onDragStart={(e) => handleItemDragStart(e, item)}
+                  onDragEnd={handleItemDragEnd}
+                  aria-label={`${item.name} 끌어서 이동`}
+                  title="잡아서 폴더로 끌어 이동"
+                  onTouchStart={(e) => handleDragHandleTouchStart(e, item)}
+                  onClick={handleDragHandleClick}
+                  onContextMenu={(e) => e.preventDefault()}
+                  style={{ touchAction: 'none' }}
+                  className="nas-drag-handle -ml-1 inline-flex shrink-0 items-center justify-center p-1 sm:p-1.5 text-slate-400 hover:text-slate-900 rounded-md cursor-grab active:cursor-grabbing"
+                >
+                  <GripVertical className="w-3.5 h-3.5" />
+                </button>
+                {selectionMode && (
+                  <input
+                    type="checkbox"
+                    checked={isChecked}
+                    onClick={(e) => e.stopPropagation()}
+                    onChange={() => {
+                      toggleSelectedPath(item.path);
+                      lastAnchorPathRef.current = item.path;
+                    }}
+                    aria-label={`${item.name} 선택`}
+                    className="h-4 w-4 shrink-0 rounded border-slate-300 accent-violet-600 cursor-pointer"
+                  />
+                )}
+                <span className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-violet-50 border border-violet-100 shrink-0">
+                  <LocalItemIcon item={item} className="w-5 h-5" />
+                </span>
+              </div>
             </div>
             <div className="min-w-0">
               <p className="text-sm font-medium text-slate-900 truncate" title={item.name}>
@@ -1967,12 +2885,14 @@ export function LocalPcExplorer({
                 </p>
               )}
             </div>
-            <div
-              className="mt-auto pt-2 border-t border-slate-100 flex items-center justify-end"
-              onClick={(e) => e.stopPropagation()}
-            >
-              {renderDriveActions(item)}
-            </div>
+            {!selectionMode && (
+              <div
+                className="mt-auto pt-2 border-t border-slate-100 flex items-center justify-end"
+                onClick={(e) => e.stopPropagation()}
+              >
+                {renderDriveActions(item)}
+              </div>
+            )}
           </div>
         );
       })}
@@ -1984,14 +2904,59 @@ export function LocalPcExplorer({
       <table className="w-full table-fixed text-left border-collapse">
         <thead>
           <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
-            <th className="py-2.5 pl-4 pr-2 min-w-0">이름 / 원래 위치</th>
-            <th className="py-2.5 px-2 sm:px-3 text-right w-20 sm:w-24 hidden sm:table-cell">크기</th>
-            <th className="py-2.5 px-3 text-right hidden lg:table-cell w-32">삭제한 때</th>
+            <th className="py-2.5 pl-4 pr-2 min-w-0">
+              <button
+                type="button"
+                onClick={() => {
+                  if (trashSortField === 'name') setTrashSortOrder((o) => (o === 'asc' ? 'desc' : 'asc'));
+                  else {
+                    setTrashSortField('name');
+                    setTrashSortOrder('asc');
+                  }
+                }}
+                className="inline-flex items-center gap-1 hover:text-slate-900"
+              >
+                이름 / 원래 위치
+                <ArrowUpDown className="w-3 h-3" />
+              </button>
+            </th>
+            <th className="py-2.5 px-2 sm:px-3 text-right w-20 sm:w-24 hidden sm:table-cell">
+              <button
+                type="button"
+                onClick={() => {
+                  if (trashSortField === 'size') setTrashSortOrder((o) => (o === 'asc' ? 'desc' : 'asc'));
+                  else {
+                    setTrashSortField('size');
+                    setTrashSortOrder('desc');
+                  }
+                }}
+                className="inline-flex items-center gap-1 hover:text-slate-900"
+              >
+                크기
+                <ArrowUpDown className="w-3 h-3" />
+              </button>
+            </th>
+            <th className="py-2.5 px-3 text-right hidden lg:table-cell w-32">
+              <button
+                type="button"
+                onClick={() => {
+                  if (trashSortField === 'deleted') setTrashSortOrder((o) => (o === 'asc' ? 'desc' : 'asc'));
+                  else {
+                    setTrashSortField('deleted');
+                    setTrashSortOrder('desc');
+                  }
+                }}
+                className="inline-flex items-center gap-1 hover:text-slate-900"
+              >
+                삭제한 때
+                <ArrowUpDown className="w-3 h-3" />
+              </button>
+            </th>
             <th className="py-2.5 pl-1 pr-2 sm:pr-3 text-right w-[7.25rem] sm:w-44">작업</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100 text-sm">
-          {trashItems.map((item) => {
+          {sortedTrashItems.map((item) => {
             const sizeLabel = formatBytes(item.size);
             const shortDate = formatLocalShortDate(item.deleted_at);
             return (
@@ -2040,7 +3005,7 @@ export function LocalPcExplorer({
 
   const renderTrashGrid = () => (
     <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-      {trashItems.map((item) => (
+      {sortedTrashItems.map((item) => (
         <div
           key={item.id}
           className="bg-white border border-slate-200 rounded-xl p-3 flex flex-col gap-2"
@@ -2165,8 +3130,17 @@ export function LocalPcExplorer({
               <button
                 type="button"
                 onClick={handleViewAll}
+                data-drop-target-key="crumb:root"
+                data-drop-folder-path=""
+                onDragOver={(e) => handleDragOverTarget(e, 'crumb:root', '')}
+                onDragLeave={(e) => handleDragLeaveTarget(e, 'crumb:root')}
+                onDrop={(e) => void handleDropOnTarget(e, '')}
                 className={`font-semibold whitespace-nowrap rounded px-1 -mx-1 inline-flex items-center gap-1.5 ${
-                  currentPath !== '' ? 'text-slate-500 hover:text-slate-900' : 'text-slate-900'
+                  dragOverKey === 'crumb:root'
+                    ? 'ring-2 ring-violet-500 bg-violet-50 text-violet-900'
+                    : currentPath !== ''
+                      ? 'text-slate-500 hover:text-slate-900'
+                      : 'text-slate-900'
                 }`}
               >
                 <Laptop className="w-4 h-4 text-violet-600 shrink-0" />
@@ -2178,10 +3152,17 @@ export function LocalPcExplorer({
                   <button
                     type="button"
                     onClick={() => enterFolder(crumb.path)}
+                    data-drop-target-key={`crumb:${crumb.path}`}
+                    data-drop-folder-path={crumb.path}
+                    onDragOver={(e) => handleDragOverTarget(e, `crumb:${crumb.path}`, crumb.path)}
+                    onDragLeave={(e) => handleDragLeaveTarget(e, `crumb:${crumb.path}`)}
+                    onDrop={(e) => void handleDropOnTarget(e, crumb.path)}
                     className={`truncate max-w-[150px] rounded px-1 -mx-1 ${
-                      idx === crumbs.length - 1
-                        ? 'font-semibold text-slate-900'
-                        : 'text-slate-500 hover:text-slate-900'
+                      dragOverKey === `crumb:${crumb.path}`
+                        ? 'ring-2 ring-violet-500 bg-violet-50 text-violet-900'
+                        : idx === crumbs.length - 1
+                          ? 'font-semibold text-slate-900'
+                          : 'text-slate-500 hover:text-slate-900'
                     }`}
                   >
                     {crumb.name}
@@ -2326,10 +3307,10 @@ export function LocalPcExplorer({
         )}
       </div>
 
-      {/* 검색 · 정렬 · 보기 전환 툴바 */}
+      {/* 검색 · 타입 필터(전체·문서·이미지·동영상) · 정렬 · 보기 전환 툴바 */}
       {mode === 'drive' && (
         <div className="px-4 sm:px-6 py-2.5 bg-white border-b border-violet-100 flex flex-wrap items-center gap-2 sm:gap-3 shrink-0">
-          <div className="relative flex-1 min-w-0 sm:max-w-xs">
+          <div className="relative flex-1 min-w-0 order-1 sm:max-w-xs">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
@@ -2351,56 +3332,138 @@ export function LocalPcExplorer({
             )}
           </div>
 
-          {!isSearchActive && (
-            <select
-              value={`${sortField}:${sortOrder}`}
-              onChange={(e) => {
-                const [field, order] = e.target.value.split(':') as [LocalSortField, LocalSortOrder];
-                setSortField(field);
-                setSortOrder(order);
-              }}
-              aria-label="정렬 방식"
-              className="px-2.5 py-1.5 text-[11px] sm:text-xs bg-white border border-slate-200 rounded-lg text-slate-700 focus:outline-none focus:border-violet-500"
-            >
-              <option value="name:asc">이름순 (가나다)</option>
-              <option value="modified:desc">최근 수정순</option>
-              <option value="modified:asc">오래된 수정순</option>
-              <option value="size:desc">큰 파일순</option>
-              <option value="size:asc">작은 파일순</option>
-              <option value="created:desc">최근 만든순</option>
-            </select>
-          )}
-
-          <div className="ml-auto flex items-center gap-1 p-1 bg-slate-100 rounded-lg shrink-0">
+          <div className="order-2 sm:order-3 flex items-center gap-1.5 shrink-0 sm:ml-auto">
+            <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg shrink-0">
+              <button
+                type="button"
+                onClick={() => setViewMode('list')}
+                aria-label="목록 보기"
+                className={`p-1.5 rounded-md transition-colors ${
+                  viewMode === 'list' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-900'
+                }`}
+              >
+                <List className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('grid')}
+                aria-label="격자 보기"
+                className={`p-1.5 rounded-md transition-colors ${
+                  viewMode === 'grid' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-900'
+                }`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5" />
+              </button>
+            </div>
             <button
               type="button"
-              onClick={() => setViewMode('list')}
-              aria-label="목록 보기"
-              className={`p-1.5 rounded-md transition-colors ${
-                viewMode === 'list' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-900'
+              onClick={toggleSelectMode}
+              aria-pressed={selectionMode}
+              title={selectionMode ? '선택 모드 종료' : '여러 개 선택해서 한 번에 이동·휴지통'}
+              className={`inline-flex items-center gap-1 px-2 py-1.5 text-[11px] sm:text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
+                selectionMode
+                  ? 'text-white bg-violet-600 border-violet-600 hover:bg-violet-700'
+                  : 'text-slate-700 bg-white border-slate-200 hover:bg-slate-50'
               }`}
             >
-              <List className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('grid')}
-              aria-label="격자 보기"
-              className={`p-1.5 rounded-md transition-colors ${
-                viewMode === 'grid' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-900'
-              }`}
-            >
-              <LayoutGrid className="w-3.5 h-3.5" />
+              <CheckSquare className="w-3.5 h-3.5" />
+              {selectionMode ? '선택 중' : '선택'}
             </button>
           </div>
 
+          <div className="order-3 sm:order-2 w-full sm:w-auto sm:flex-1 min-w-0 flex items-center gap-1.5">
+            <div className="flex-1 min-w-0 flex items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto no-scrollbar">
+              {LOCAL_CATEGORY_TABS.map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => selectCategoryTab(tab.id)}
+                  className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                    category === tab.id
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+            {!isSearchActive && (
+              <select
+                value={`${sortField}:${sortOrder}`}
+                onChange={(e) => {
+                  const [field, order] = e.target.value.split(':') as [LocalSortField, LocalSortOrder];
+                  setSortField(field);
+                  setSortOrder(order);
+                }}
+                aria-label="정렬 방식"
+                className="shrink-0 px-2 sm:px-2.5 py-1.5 text-[11px] sm:text-xs bg-white border border-slate-200 rounded-lg text-slate-700 focus:outline-none focus:border-violet-500"
+              >
+                <option value="name:asc">이름순 (가나다)</option>
+                <option value="modified:desc">최근 수정순</option>
+                <option value="modified:asc">오래된 수정순</option>
+                <option value="size:desc">큰 파일순</option>
+                <option value="size:asc">작은 파일순</option>
+                <option value="created:desc">최근 만든순</option>
+              </select>
+            )}
+          </div>
+
           {isSearchActive && (
-            <span className="text-[11px] text-violet-500 whitespace-nowrap order-last sm:order-none w-full sm:w-auto">
+            <span className="order-4 text-[11px] text-violet-500 whitespace-nowrap w-full sm:w-auto">
               {searching ? '검색 중...' : `'${searchQuery}' 검색 결과 ${displayItems.length}개`}
             </span>
           )}
         </div>
       )}
+
+      {/* 선택 액션 바: 길게 누르기·선택 버튼으로 진입하면 상단에 고정 표시 */}
+      {mode === 'drive' && selectionMode && (
+        <div className="sticky top-0 z-20 px-3 sm:px-6 py-2 bg-violet-50 border-b border-violet-200 flex flex-wrap items-center gap-1.5 sm:gap-2 text-[11px] sm:text-xs shrink-0">
+          <span className="font-bold text-violet-900 tabular-nums shrink-0 whitespace-nowrap">
+            {selectedItems.length}개 선택
+          </span>
+          <button
+            type="button"
+            onClick={toggleSelectAll}
+            disabled={displayItems.length === 0}
+            className="shrink-0 px-2 py-1 rounded-md bg-white border border-violet-200 text-violet-800 font-medium hover:bg-violet-100 disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
+          >
+            {allVisibleSelected ? '전체 해제' : '전체 선택'}
+          </button>
+          <span className="flex-1" />
+          <button
+            type="button"
+            onClick={handleSelectionMove}
+            disabled={selectedItems.length === 0 || bulkBusy}
+            title="선택한 항목을 다른 폴더로 이동"
+            aria-label="선택한 항목을 다른 폴더로 이동"
+            className="shrink-0 inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-md text-slate-800 bg-white border border-violet-200 hover:bg-violet-100 disabled:opacity-40 disabled:cursor-not-allowed font-semibold whitespace-nowrap"
+          >
+            <FolderInput className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">이동</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleBulkTrash()}
+            disabled={selectedItems.length === 0 || bulkBusy}
+            className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-white bg-red-600 hover:bg-red-700 disabled:opacity-40 disabled:cursor-not-allowed font-semibold whitespace-nowrap"
+          >
+            {bulkBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+            삭제
+          </button>
+          <button
+            type="button"
+            onClick={exitSelectionMode}
+            disabled={bulkBusy}
+            className="shrink-0 px-2 py-1.5 rounded-md text-slate-600 hover:bg-white hover:text-slate-900 disabled:opacity-40 whitespace-nowrap"
+          >
+            취소
+          </button>
+          {bulkError && <p className="w-full text-[11px] text-red-600 leading-snug">{bulkError}</p>}
+        </div>
+      )}
+
 
       {/* 메인 콘텐츠 */}
       <div className="flex-1 overflow-y-auto p-4 sm:p-6">
@@ -2948,6 +4011,23 @@ export function LocalPcExplorer({
             return { online: result.online, error: result.error };
           }}
         />
+      )}
+
+      {/* 모바일 터치 드래그 중 손가락을 따라다니는 배지 */}
+      {touchDrag && (
+        <div
+          data-touch-drag-badge=""
+          aria-hidden="true"
+          style={{
+            position: 'fixed',
+            left: touchDrag.x,
+            top: touchDrag.y,
+            transform: 'translate(-50%, calc(-100% - 16px))',
+          }}
+          className="z-[80] pointer-events-none select-none max-w-[240px] px-2.5 py-1.5 rounded-full bg-slate-900/90 text-white text-xs font-medium shadow-lg whitespace-nowrap truncate"
+        >
+          {touchDrag.label}
+        </div>
       )}
     </div>
   );

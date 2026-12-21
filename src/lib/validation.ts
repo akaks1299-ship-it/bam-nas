@@ -103,6 +103,29 @@ export function formatShortDate(ts?: Timestamp | null): string {
   return `${y}.${m}.${d}`;
 }
 
+/** 동영상 파일 전체(재생 가능 + 미지원 형식)인지 — video/* MIME 또는 동영상 확장자. audio/mpeg(mp3)는 제외합니다. */
+export function isVideoFile(mimeType: string, name: string): boolean {
+  const lowerMime = (mimeType || '').toLowerCase();
+  if (lowerMime.startsWith('video/')) return true;
+  const ext = (name.split('.').pop() || '').toLowerCase();
+  return [
+    'mp4',
+    'webm',
+    'mov',
+    'm4v',
+    'mkv',
+    'avi',
+    'wmv',
+    'flv',
+    'mpg',
+    'mpeg',
+    'mts',
+    'm2ts',
+    '3gp',
+    'ogv',
+  ].includes(ext);
+}
+
 export function getFileCategory(type: 'folder' | 'file', mimeType: string, name: string): FileCategory {
   if (type === 'folder') return 'folder';
   const lowerMime = (mimeType || '').toLowerCase();
@@ -110,6 +133,10 @@ export function getFileCategory(type: 'folder' | 'file', mimeType: string, name:
 
   if (lowerMime.startsWith('image/') || ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'ico'].includes(ext)) {
     return 'image';
+  }
+  // 동영상 탭: video/* MIME 및 재생 가능·미지원 동영상 확장자 전체 (audio/mpeg 같은 오디오는 제외)
+  if (isVideoFile(mimeType, name)) {
+    return 'video';
   }
   if (
     lowerMime.includes('pdf') ||
