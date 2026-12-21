@@ -126,6 +126,31 @@ function folderLabelOfPath(path: string): string {
   return parts.length > 0 ? parts[parts.length - 1] : PLACEHOLDER_ROOT_LABEL;
 }
 
+/**
+ * 폴더 항목의 용량 표기 (모바일 보조 줄·격자용).
+ * · 새 서버: size = 하위 전체 파일 용량 합계, child_count = 바로 아래 항목 수 → "1.2 GB · 3개"
+ * · 구버전 서버: 폴더 size === 0, child_count > 0 → 기존처럼 "3개 항목"으로 폴백
+ * · 빈 폴더: "0 B"
+ */
+function localFolderSizeCompact(item: LocalItem): string {
+  const count = typeof item.child_count === 'number' ? item.child_count : null;
+  if (item.size > 0) {
+    return count !== null ? `${formatBytes(item.size)} · ${count}개` : formatBytes(item.size);
+  }
+  if (count !== null && count > 0) return `${count}개 항목`;
+  if (count === 0) return '0 B';
+  return '폴더';
+}
+
+/** 폴더 항목의 용량 표기 (데스크톱 크기 열용) — 구버전 서버 폴백 포함 */
+function localFolderSizeCell(item: LocalItem): string {
+  const count = typeof item.child_count === 'number' ? item.child_count : null;
+  if (item.size > 0) return formatBytes(item.size);
+  if (count !== null && count > 0) return `${count}개 항목`;
+  if (count === 0) return '0 B';
+  return '폴더';
+}
+
 type PreviewKind = 'image' | 'text' | 'pdf' | 'video';
 
 // 영상 미리보기: 브라우저가 바로 재생할 수 있는 확장자 (서버 Range 206 스트리밍)
@@ -1048,8 +1073,18 @@ export function LocalPcExplorer({
   const usagePercent =
     usage?.percent ?? (limitBytes > 0 ? Math.min(100, (usedBytes / limitBytes) * 100) : 0);
   const remainingBytes = usage?.remaining_bytes ?? Math.max(0, limitBytes - usedBytes);
-  const diskFreeText = status?.disk
-    ? `${status.drive || 'D:'} 여유 공간 ${formatBytes(status.disk.free_bytes)} / ${formatBytes(status.disk.total_bytes)}`
+  // 상단 용량 바: 실제 드라이브(localStatus.disk) 기준 — 없으면(구버전 서버) 기존 상한 표시로 폴백
+  const disk = status?.disk ?? null;
+  const hasDisk = Boolean(disk && disk.total_bytes > 0);
+  const driveLabel = status?.drive || 'D:';
+  const diskTotalBytes = hasDisk && disk ? disk.total_bytes : 0;
+  const diskFreeBytes = hasDisk && disk ? disk.free_bytes : 0;
+  const diskUsedBytes = hasDisk ? Math.max(0, diskTotalBytes - diskFreeBytes) : 0;
+  const diskUsagePercent = hasDisk
+    ? Math.min(100, (diskUsedBytes / diskTotalBytes) * 100)
+    : usagePercent;
+  const diskFreeText = !hasDisk && disk
+    ? `${driveLabel} 여유 공간 ${formatBytes(disk.free_bytes)} / ${formatBytes(disk.total_bytes)}`
     : null;
 
   // ----- 텍스트 파일 이름 규칙 (FileExplorer와 동일)
@@ -1823,11 +1858,8 @@ export function LocalPcExplorer({
         <tbody className="divide-y divide-slate-100 text-sm">
           {displayItems.map((item) => {
             const isFolder = item.kind === 'folder';
-            const sizeLabel = isFolder
-              ? typeof item.child_count === 'number'
-                ? `${item.child_count}개 항목`
-                : '폴더'
-              : formatBytes(item.size);
+            const sizeLabel = isFolder ? localFolderSizeCompact(item) : formatBytes(item.size);
+            const cellLabel = isFolder ? localFolderSizeCell(item) : formatBytes(item.size);
             const shortDate = formatLocalShortDate(item.modified_at);
             const parentLabel = isSearchActive
               ? item.parent
@@ -1864,7 +1896,23 @@ export function LocalPcExplorer({
                 </td>
                 <td className="py-2.5 px-2 sm:px-3 text-[11px] sm:text-xs font-mono tabular-nums text-slate-600 text-right whitespace-nowrap hidden sm:table-cell">
                   {isFolder ? (
-                    <span className="text-slate-500">{sizeLabel}</span>
+                    item.size > 0 ? (
+                      <span
+                        className="text-slate-600"
+                        title={`하위 전체 용량 ${formatBytes(item.size)}${
+                          typeof item.child_count === 'number' ? ` · 항목 ${item.child_count}개` : ''
+                        }`}
+                      >
+                        {formatBytes(item.size)}
+                        {typeof item.child_count === 'number' && (
+                          <span className="ml-1 text-[10px] text-slate-400">{item.child_count}개</span>
+                        )}
+                      </span>
+                    ) : (
+                      <span className="text-slate-500" title={cellLabel}>
+                        {cellLabel}
+                      </span>
+                    )
                   ) : (
                     formatBytes(item.size)
                   )}
@@ -1907,7 +1955,9 @@ export function LocalPcExplorer({
               </p>
               <p className="text-[11px] font-mono tabular-nums text-slate-500 truncate mt-0.5">
                 {isFolder
-                  ? `${typeof item.child_count === 'number' ? `${item.child_count}개 항목 · ` : ''}폴더`
+                  ? item.size > 0
+                    ? localFolderSizeCompact(item)
+                    : `${localFolderSizeCompact(item)} · 폴더`
                   : formatBytes(item.size)}
                 {item.modified_at ? ` · ${formatLocalShortDate(item.modified_at)}` : ''}
               </p>
@@ -2228,26 +2278,35 @@ export function LocalPcExplorer({
             <div className="flex items-center justify-between gap-2 text-[11px] mb-1">
               <span className="font-medium text-violet-900 flex items-center gap-1">
                 <HardDrive className="w-3 h-3 text-violet-500" />
-                밤 사용량
+                {hasDisk ? `${driveLabel} 드라이브 사용량` : '밤 사용량'}
               </span>
               <span className="font-mono tabular-nums text-violet-800 whitespace-nowrap">
-                {formatBytes(usedBytes)} / {limitGb} GB
+                {hasDisk
+                  ? `${formatBytes(diskUsedBytes)} / ${formatBytes(diskTotalBytes)}`
+                  : `${formatBytes(usedBytes)} / ${limitGb} GB`}
               </span>
             </div>
             <div className="h-1.5 w-full rounded-full bg-violet-100 overflow-hidden">
               <div
                 className={`h-full rounded-full transition-all ${
-                  usagePercent >= 100
+                  diskUsagePercent >= 100
                     ? 'bg-red-500'
-                    : usagePercent >= 80
+                    : diskUsagePercent >= 80
                       ? 'bg-amber-500'
                       : 'bg-violet-500'
                 }`}
-                style={{ width: `${Math.max(2, Math.min(100, usagePercent))}%` }}
+                style={{ width: `${Math.max(2, Math.min(100, diskUsagePercent))}%` }}
               />
             </div>
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 mt-1 text-[10px] sm:text-[11px] text-violet-700/70">
-              <span>남은 여유 {formatBytes(remainingBytes)}</span>
+              {hasDisk ? (
+                <span className="tabular-nums">
+                  {rootLabel} 사용 {formatBytes(usedBytes)} · {driveLabel} 남은 여유{' '}
+                  {formatBytes(diskFreeBytes)}
+                </span>
+              ) : (
+                <span>남은 여유 {formatBytes(remainingBytes)}</span>
+              )}
               {status && (
                 <span className="tabular-nums">
                   파일 {status.counts.files.toLocaleString()} · 폴더 {status.counts.folders.toLocaleString()} · 휴지통{' '}

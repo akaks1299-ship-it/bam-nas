@@ -46,7 +46,7 @@ Firebase 콘솔 → 프로젝트 `brave-gate-dlhpf` → Firestore Database → *
 | 상한 | 100GB | 200GB |
 | 로그인 | 경남회관 초대 코드 | `ckehqja@gmail.com` 단독 |
 | Firebase 앱 이름 | `[DEFAULT]` (기본 앱) | `bam-personal` (Auth 세션 키 분리) |
-| SW 캐시 | `gyeongnam-nas-*` | `bam-nas-bam-v7` (`scope: /bam-nas/`) |
+| SW 캐시 | `gyeongnam-nas-*` | `bam-nas-bam-v8` (`scope: /bam-nas/`) |
 | 테마 | 앰버/골드 | 연보라(라벤더) `#d8b4fe → #a78bfa` |
 
 Firebase 앱 인스턴스를 **`bam-personal`** 로 분리해, Auth 세션 키(`firebase:authUser:<apiKey>:bam-personal`)가 경남회관 NAS(`[DEFAULT]`)와 공유되지 않습니다. 그래서 `밤` 탭이 허용되지 않은 계정을 감지해 즉시 `signOut()` 해도 `경남회관 NAS`의 로그인은 유지되고, 두 앱에 서로 다른 계정으로 동시에 로그인해 쓸 수 있습니다.
@@ -60,7 +60,7 @@ Firebase 앱 인스턴스를 **`bam-personal`** 로 분리해, Auth 세션 키(`
   - `GET /api/health` 로 연결 상태(온라인/오프라인 배지)를 앱 시작·모드 전환·수동 `다시 확인` 때만 1회 확인합니다(주기 폴링 없음).
   - 오프라인이면 “내 PC가 꺼져 있거나 `실행.bat`이 실행되지 않았어요.” 안내 카드에서 `다시 확인` · `OneDrive로 전환` · `서버 주소 설정`(기본 `http://127.0.0.1:8765`, `cloudflared` HTTPS 터널 주소도 입력 가능)을 제공합니다.
   - 모든 인증 요청은 `Authorization: Bearer <Firebase ID Token>` 을 보내고, 401이면 `getIdToken(true)` 로 한 번만 재발급해 재시도합니다.
-  - 기능: 폴더 탐색/브레드크럼/뒤로가기, 검색, `↻ D:\ 재스캔`(`POST /api/rescan`), 새 폴더, 다중 파일 업로드(같은 이름 덮어쓰기 확인), `📝 텍스트 작성`, 다운로드, 이름 변경, 이동(폴더 선택), 휴지통 보기/복원/영구 삭제, 이미지·텍스트·PDF·영상 미리보기(영상은 `POST /api/stream-token` 단기 토큰으로 `<video>` Range 스트리밍·이미지/PDF는 Blob URL 생성·해제), 200GB 상한 + D 드라이브 실제 여유 공간 표시, 목록/격자 보기 전환.
+  - 기능: 폴더 탐색/브레드크럼/뒤로가기, 검색, `↻ D:\ 재스캔`(`POST /api/rescan`), 새 폴더, 다중 파일 업로드(같은 이름 덮어쓰기 확인), `📝 텍스트 작성`, 다운로드, 이름 변경, 이동(폴더 선택), 휴지통 보기/복원/영구 삭제, 이미지·텍스트·PDF·영상 미리보기(영상은 `POST /api/stream-token` 단기 토큰으로 `<video>` Range 스트리밍·이미지/PDF는 Blob URL 생성·해제), **실제 D: 드라이브 사용량/전체·남은 여유 기준 용량 바**(`localStatus.disk`, 구버전 서버는 200GB 상한 표시로 폴백), **폴더 용량(하위 전체 파일 합계)·크기순 정렬**, 목록/격자 보기 전환.
   - 구현 파일: `src/lib/localServerApi.ts`, `src/components/LocalPcExplorer.tsx`, `src/components/StorageModeSwitch.tsx`.
 
 ## 기능 (기존 경남회관 NAS 최신 기능 유지)
@@ -72,8 +72,9 @@ Firebase 앱 인스턴스를 **`bam-personal`** 로 분리해, Auth 세션 키(`
 - 폴더 ZIP 다운로드 · 단일/다중 다운로드 진행률·취소
 - 검색 결과에서 폴더 진입 시 검색어 초기화(`enterFolder`)
 - 휴지통 30일 자동 삭제(`updatedAt` 기준) · 폴더 합계 크기 · 이동 모달
+- 폴더 용량(하위 파일 전체 합계) 표시 및 크기순 정렬 — 내 PC(로컬 서버 `entries` 재귀 집계)·OneDrive(`nodes` 트리 집계) 공통, 빈 폴더는 `0 B`, 구버전 로컬 서버는 `N개 항목`으로 폴백
 - 뒤로 가기(`popstate`) 연동 — 미리보기·모달·드로어 → 상위 폴더 → 루트 순서로 한 단계씩 되돌아가고, X·취소로 닫으면 기록을 `history.back()`으로 정리해 유령 뒤로 가기가 없습니다. (내 PC·OneDrive 공통, 상태는 `src/lib/appHistory.ts`·`src/lib/historyOverlay.ts`)
-- 사이드바 맨 아래 `버전 bam-v7` 표시 (`src/lib/version.ts`, `public/sw.js` `CACHE_VERSION`과 동기화)
+- 사이드바 맨 아래 `버전 bam-v8` 표시 (`src/lib/version.ts`, `public/sw.js` `CACHE_VERSION`과 동기화)
 - PWA(`manifest.webmanifest`, `sw.js`, `📲 앱 설치`) — 이름 `밤`, `scope: /bam-nas/`
 
 ## 빌드 · 배포

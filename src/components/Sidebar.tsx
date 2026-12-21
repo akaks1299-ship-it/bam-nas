@@ -108,14 +108,23 @@ export function Sidebar({
     ? []
     : [{ id: 'storage', label: '저장소 상태', icon: HardDrive }];
 
-  // 내 PC 모드 용량 요약
+  // 내 PC 모드 용량 요약 — 실제 드라이브(localStatus.disk) 기준,
+  // disk 가 없으면(구버전 서버) D:\BamNAS 사용량/상한으로 폴백합니다.
   const localUsedBytes = localStatus?.usage.used_bytes ?? 0;
   const localLimitBytes = localStatus?.usage.limit_bytes ?? BAM_STORAGE_LIMIT_BYTES;
   const localLimitGb = localStatus?.usage.limit_gb ?? Math.round(localLimitBytes / (1024 * 1024 * 1024));
-  const localPercent =
-    localStatus?.usage.percent ?? (localLimitBytes > 0 ? Math.min(100, (localUsedBytes / localLimitBytes) * 100) : 0);
   const localRemainingBytes =
     localStatus?.usage.remaining_bytes ?? Math.max(0, localLimitBytes - localUsedBytes);
+  const localDisk = localStatus?.disk ?? null;
+  const hasLocalDisk = Boolean(localDisk && localDisk.total_bytes > 0);
+  const localDriveLabel = localStatus?.drive || 'D:';
+  const localDiskTotalBytes = hasLocalDisk && localDisk ? localDisk.total_bytes : 0;
+  const localDiskFreeBytes = hasLocalDisk && localDisk ? localDisk.free_bytes : 0;
+  const localDiskUsedBytes = hasLocalDisk ? Math.max(0, localDiskTotalBytes - localDiskFreeBytes) : 0;
+  const localPercent = hasLocalDisk
+    ? Math.min(100, (localDiskUsedBytes / localDiskTotalBytes) * 100)
+    : localStatus?.usage.percent ??
+      (localLimitBytes > 0 ? Math.min(100, (localUsedBytes / localLimitBytes) * 100) : 0);
 
   const content = (
     <aside className="w-[280px] h-full bg-white border-r border-violet-100 flex flex-col select-none">
@@ -245,11 +254,13 @@ export function Sidebar({
           <div className="flex items-center justify-between text-xs mb-1.5 gap-2">
             <span className="font-medium text-violet-900 flex items-center gap-1.5 shrink-0">
               <HardDrive className="w-3.5 h-3.5 text-violet-500" />
-              내 PC 저장소
+              {localStatus && hasLocalDisk ? `${localDriveLabel} 드라이브` : '내 PC 저장소'}
             </span>
             <span className="font-mono tabular-nums text-violet-800 whitespace-nowrap">
               {localStatus
-                ? `${formatBytes(localUsedBytes)} / ${localLimitGb} GB`
+                ? hasLocalDisk
+                  ? `${formatBytes(localDiskUsedBytes)} / ${formatBytes(localDiskTotalBytes)}`
+                  : `${formatBytes(localUsedBytes)} / ${localLimitGb} GB`
                 : localHealth === 'offline'
                   ? '연결 안 됨'
                   : '확인 중...'}
@@ -271,14 +282,17 @@ export function Sidebar({
           )}
           <p className="text-[11px] text-violet-700/70 truncate">
             {localStatus
-              ? `D:\\BamNAS · 남은 여유 ${formatBytes(localRemainingBytes)}`
+              ? hasLocalDisk
+                ? `D:\\BamNAS 사용 ${formatBytes(localUsedBytes)} · ${localDriveLabel} 남은 여유 ${formatBytes(localDiskFreeBytes)}`
+                : `D:\\BamNAS · 남은 여유 ${formatBytes(localRemainingBytes)}`
               : localHealth === 'offline'
                 ? '실행.bat을 실행한 뒤 다시 확인해 주세요'
                 : 'D:\\BamNAS 연결을 확인하고 있어요'}
           </p>
-          {localStatus?.disk && (
+          {localStatus?.disk && !hasLocalDisk && (
             <p className="text-[11px] text-violet-400 truncate mt-0.5">
-              D: 여유 공간 {formatBytes(localStatus.disk.free_bytes)} / {formatBytes(localStatus.disk.total_bytes)}
+              {localDriveLabel} 여유 공간 {formatBytes(localStatus.disk.free_bytes)} /{' '}
+              {formatBytes(localStatus.disk.total_bytes)}
             </p>
           )}
         </div>
