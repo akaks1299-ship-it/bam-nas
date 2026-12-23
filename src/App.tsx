@@ -381,8 +381,7 @@ function NasWorkspaceApp() {
     const unsubMembers = onSnapshot(
       query(
         collection(db, 'workspaces', activeWorkspaceId, 'members'),
-        where('workspaceId', '==', activeWorkspaceId),
-        limit(100)
+        where('workspaceId', '==', activeWorkspaceId)
       ),
       (snap) => {
         setMembers(snap.docs.map((d) => d.data() as WorkspaceMember));
@@ -412,8 +411,7 @@ function NasWorkspaceApp() {
     const unsubNodes = onSnapshot(
       query(
         collection(db, 'workspaces', activeWorkspaceId, 'nodes'),
-        where('workspaceId', '==', activeWorkspaceId),
-        limit(300)
+        where('workspaceId', '==', activeWorkspaceId)
       ),
       (snap) => {
         const list = snap.docs.map((d) => d.data() as NasNode);
@@ -433,8 +431,7 @@ function NasWorkspaceApp() {
     const unsubShares = onSnapshot(
       query(
         collection(db, 'workspaces', activeWorkspaceId, 'shares'),
-        where('workspaceId', '==', activeWorkspaceId),
-        limit(100)
+        where('workspaceId', '==', activeWorkspaceId)
       ),
       (snap) => {
         const list = snap.docs

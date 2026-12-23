@@ -164,6 +164,7 @@ export interface ShareLink {
   createdBy: string;
   createdByName: string;
   active: boolean;
+  expiresAt?: Timestamp | null;
   createdAt: Timestamp;
   updatedAt: Timestamp;
 }

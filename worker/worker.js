@@ -931,25 +931,7 @@ export default {
     const path = url.pathname.replace(/\/+$/, '') || '/';
 
     if (path === '/' || path === '/health') {
-      return json(
-        {
-          ok: true,
-          service: 'bam-nas-r2',
-          bucket: workerEnv.R2_BUCKET_NAME || '',
-          firebaseProjectId: workerEnv.FIREBASE_PROJECT_ID || '',
-          allowedOrigins: (workerEnv.ALLOWED_ORIGINS || '')
-            .split(',')
-            .map((s) => s.trim())
-            .filter(Boolean),
-          onedrive: {
-            configured: oneDriveConfigured(workerEnv),
-            rootFolder: oneDriveRootFolder(workerEnv),
-            kvBound: Boolean(onedriveKv(workerEnv)),
-          },
-        },
-        200,
-        cors
-      );
+      return json({ ok: true, configured: Boolean(workerEnv.FIREBASE_PROJECT_ID) }, 200, cors);
     }
 
     // Microsoft OAuth 콜백: 브라우저 리다이렉트(인증 헤더 없음), state로 보호됩니다.
@@ -1000,7 +982,8 @@ export default {
     }
 
     const key = String(body.key || '').replace(/^\/+/, '');
-    if (!KEY_PATTERN.test(key) || key.includes('..')) {
+    // 밤 개인 워크스페이스 키만 허용 (경남회관 NAS R2 객체 접근 차단)
+    if (!KEY_PATTERN.test(key) || key.includes('..') || !key.includes('/bam_personal_chadobeom/')) {
       return json({ ok: false, error: '올바르지 않은 객체 키입니다.' }, 400, cors);
     }
 

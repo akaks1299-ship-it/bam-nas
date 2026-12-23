@@ -9,6 +9,7 @@ import {
   limit,
   query,
   serverTimestamp,
+  Timestamp,
   setDoc,
   updateDoc,
   where,
@@ -1617,6 +1618,7 @@ export async function createShareLink(
       createdBy: user.uid,
       createdByName: safeDisplayName(user),
       active: true,
+      expiresAt: Timestamp.fromMillis(Date.now() + 30 * 24 * 60 * 60 * 1000),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -1660,7 +1662,9 @@ export async function fetchSharedLinkDetail(
   try {
     const snap = await getDoc(doc(db, 'workspaces', workspaceId, 'shares', shareId));
     if (!snap.exists()) return null;
-    return snap.data() as ShareLink;
+    const share = snap.data() as ShareLink;
+    if (share.expiresAt && share.expiresAt.toMillis() < Date.now()) return null;
+    return share;
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
   }

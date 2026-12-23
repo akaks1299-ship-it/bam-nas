@@ -283,7 +283,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'id', 'workspaceId', 'nodeId', 'fileName', 'fileSize', 'mimeType',
           'storageProvider', 'externalUrl', 'createdBy', 'createdByName',
-          'active', 'createdAt', 'updatedAt'
+          'active', 'createdAt', 'updatedAt', 'expiresAt'
         ]) &&
         isValidId(data.id) && data.id == shareId &&
         isValidId(data.workspaceId) &&
