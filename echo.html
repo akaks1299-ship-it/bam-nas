@@ -103,9 +103,9 @@
       <p>올릴수록 노래방처럼 길게 울립니다. 너무 올리면 하울링이 생기니 조금씩 올려 보세요.</p>
     </div>
     <div class="row">
-      <label for="volume">마이크 볼륨 <output id="volumeVal">200%</output></label>
-      <input type="range" id="volume" min="0" max="400" value="200">
-      <p>스피커로 나가는 목소리 크기입니다. 반주보다 목소리가 작으면 200%보다 더 올려 보세요. 너무 커져도 소리가 찢어지지 않게 자동으로 눌러 줍니다.</p>
+      <label for="volume">마이크 볼륨 <output id="volumeVal">300%</output></label>
+      <input type="range" id="volume" min="0" max="800" value="300">
+      <p>스피커로 나가는 목소리 크기입니다. 기본값은 300%이고 최대 800%까지 올릴 수 있습니다. 반주보다 목소리가 작으면 조금씩 더 올려 보세요. 너무 커져도 소리가 찢어지지 않게 자동으로 눌러 줍니다.</p>
     </div>
   </section>
 
@@ -336,7 +336,7 @@
       analyser=ctx.createAnalyser();
       analyser.fftSize=512;
 
-      // Master compressor: with the mic boosted up to 400%, this catches
+      // Master compressor: with the mic boosted up to 800%, this catches
       // loud peaks so the voice does not clip or tear.
       compressor=ctx.createDynamicsCompressor();
       compressor.threshold.value=-12;
