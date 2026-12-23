@@ -103,9 +103,9 @@
       <p>올릴수록 노래방처럼 길게 울립니다. 너무 올리면 하울링이 생기니 조금씩 올려 보세요.</p>
     </div>
     <div class="row">
-      <label for="volume">마이크 볼륨 <output id="volumeVal">80</output></label>
-      <input type="range" id="volume" min="0" max="100" value="80">
-      <p>스피커로 나가는 목소리 크기입니다.</p>
+      <label for="volume">마이크 볼륨 <output id="volumeVal">200%</output></label>
+      <input type="range" id="volume" min="0" max="400" value="200">
+      <p>스피커로 나가는 목소리 크기입니다. 반주보다 목소리가 작으면 200%보다 더 올려 보세요. 너무 커져도 소리가 찢어지지 않게 자동으로 눌러 줍니다.</p>
     </div>
   </section>
 
@@ -144,7 +144,7 @@
   var micHint=document.getElementById('micHint');
   var errorDetail=document.getElementById('errorDetail');
 
-  var ctx=null, stream=null, micGain=null, echoGain=null, feedback=null, reverbGain=null, analyser=null, rafId=null;
+  var ctx=null, stream=null, micGain=null, echoGain=null, feedback=null, reverbGain=null, analyser=null, rafId=null, compressor=null;
   var starting=false;
 
   function setStatus(text, cls){
@@ -252,9 +252,9 @@
   }
   function applyVolume(){
     var v=Number(volumeSlider.value)/100;
-    volumeVal.textContent=volumeSlider.value;
+    volumeVal.textContent=volumeSlider.value+'%';
     if(!ctx) return;
-    micGain.gain.setTargetAtTime(v*1.4, ctx.currentTime, 0.03);
+    micGain.gain.setTargetAtTime(v, ctx.currentTime, 0.03);
   }
   echoSlider.addEventListener('input', applyEcho);
   volumeSlider.addEventListener('input', applyVolume);
@@ -277,7 +277,7 @@
     rafId=null; analyser=null;
     if(stream){ stream.getTracks().forEach(function(t){t.stop();}); stream=null; }
     if(ctx){ ctx.close(); ctx=null; }
-    micGain=echoGain=feedback=reverbGain=null;
+    micGain=echoGain=feedback=reverbGain=compressor=null;
     level.style.width='0%';
     toggle.classList.remove('on');
     toggle.setAttribute('aria-pressed','false');
@@ -336,10 +336,20 @@
       analyser=ctx.createAnalyser();
       analyser.fftSize=512;
 
-      // Dry voice straight to the speaker.
+      // Master compressor: with the mic boosted up to 400%, this catches
+      // loud peaks so the voice does not clip or tear.
+      compressor=ctx.createDynamicsCompressor();
+      compressor.threshold.value=-12;
+      compressor.knee.value=18;
+      compressor.ratio.value=12;
+      compressor.attack.value=0.003;
+      compressor.release.value=0.25;
+      compressor.connect(ctx.destination);
+
+      // Dry voice to the speaker (through the compressor).
       source.connect(micGain);
       micGain.connect(analyser);
-      micGain.connect(ctx.destination);
+      micGain.connect(compressor);
 
       // Echo: 0.18s delay with feedback.
       var delay=ctx.createDelay(1.0);
@@ -350,7 +360,7 @@
       delay.connect(feedback);
       feedback.connect(delay);
       delay.connect(echoGain);
-      echoGain.connect(ctx.destination);
+      echoGain.connect(compressor);
 
       // Reverb: generated noise impulse, 1.8s.
       var convolver=ctx.createConvolver();
@@ -358,7 +368,7 @@
       reverbGain=ctx.createGain();
       micGain.connect(convolver);
       convolver.connect(reverbGain);
-      reverbGain.connect(ctx.destination);
+      reverbGain.connect(compressor);
 
       applyEcho();
       applyVolume();
