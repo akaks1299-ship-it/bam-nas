@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>공기계 CCTV v11</title>
+<title>공기계 CCTV v12</title>
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js">
 
 
@@ -12,7 +12,7 @@ async function showConnType(pc){
  try{
   const stats=await pc.getStats();let pair=null,local=null;
   stats.forEach(r=>{if(r.type==='candidate-pair'&&r.state==='succeeded'&&r.nominated)pair=r});
-  if(pair)local=stats.get(pair.localCandidateId);
+  if(pair){local=stats.get(pair.localCandidateId);const remote=stats.get(pair.remoteCandidateId);if(remote&&remote.candidateType==='relay')local=remote}
   const type=local?local.candidateType:'';
   if(type==='relay'){
    relaySeconds+=5;
@@ -99,32 +99,37 @@ $('saveFrame').onclick=()=>{
  status('화면 저장됨');
 };
 
-// 움직임 전후 5초 자동 저장
-let ringChunks=[],ringRec=null,motionSaving=false;
+// 움직임 전후 5초 자동 저장 (5초 단위 완성 파일로 저장)
+let lastSegment=null,segmentRec=null,motionPending=false;
 function startRing(){
- if(!stream||ringRec)return;
- try{
-  ringRec=new MediaRecorder(stream);
-  ringRec.ondataavailable=e=>{
-   if(e.data.size)ringChunks.push({t:Date.now(),data:e.data});
-   ringChunks=ringChunks.filter(c=>Date.now()-c.t<7000);
+ if(!stream||segmentRec)return;
+ const cycle=()=>{
+  if(!stream)return;
+  const chunks=[];
+  try{segmentRec=new MediaRecorder(stream)}catch(e){return}
+  segmentRec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
+  segmentRec.onstop=()=>{
+   const blob=new Blob(chunks,{type:segmentRec.mimeType||'video/webm'});
+   if(motionPending){downloadBlob(blob,'cctv-motion-after');motionPending=false;status('움직임 후 영상 저장됨')}
+   lastSegment=blob;
+   cycle();
   };
-  ringRec.start(1000);
- }catch(e){}
+  segmentRec.start();
+  setTimeout(()=>{if(segmentRec&&segmentRec.state==='recording')segmentRec.stop()},5000);
+ };
+ cycle();
+}
+function downloadBlob(blob,name){
+ const ext=(blob.type||'').includes('mp4')?'mp4':'webm';
+ const a=document.createElement('a');
+ a.href=URL.createObjectURL(blob);
+ a.download=name+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'.'+ext;
+ a.click();
 }
 function saveMotionClip(){
- if(motionSaving||!ringChunks.length)return;
- motionSaving=true;
- const before=ringChunks.filter(c=>Date.now()-c.t<=6000).map(c=>c.data);
- status('움직임 영상 저장 준비 중…');
- setTimeout(()=>{
-  const after=ringChunks.map(c=>c.data);
-  const parts=before.length?before:after;
-  const a=document.createElement('a');
-  a.href=URL.createObjectURL(new Blob(parts,{type:'video/webm'}));
-  a.download='cctv-motion-'+new Date().toISOString().replace(/[:.]/g,'-')+'.webm';
-  a.click();motionSaving=false;status('움직임 영상 저장됨 (전후 약 5초)');
- },5000);
+ if(lastSegment)downloadBlob(lastSegment,'cctv-motion-before');
+ motionPending=true;
+ status('움직임 전 영상 저장됨, 후 영상 저장 준비 중…');
 }
 // --- CCTV 부가 기능 ---
 let facing='environment',torchOn=false;
@@ -192,7 +197,7 @@ label{font-size:14px;color:#ccc}
 </style>
 </head>
 <body>
-<h2>📹 공기계 CCTV v11</h2>
+<h2>📹 공기계 CCTV v12</h2>
 <div class="row">
 <button id="camBtn">카메라 폰으로 쓰기</button>
 <button id="viewBtn" class="gray">내 폰에서 보기</button>
@@ -263,7 +268,7 @@ $('startCam').onclick=async()=>{
     let relay=true;
     try{const stats=await pc.getStats();let pair=null;
      stats.forEach(r=>{if(r.type==='candidate-pair'&&r.state==='succeeded'&&r.nominated)pair=r});
-     if(pair){const local=stats.get(pair.localCandidateId);relay=local&&local.candidateType==='relay'}
+     if(pair){const local=stats.get(pair.localCandidateId),remote=stats.get(pair.remoteCandidateId);relay=(local&&local.candidateType==='relay')||(remote&&remote.candidateType==='relay')}
     }catch(e){}
     pc.getSenders().forEach(sender=>{if(sender.track&&sender.track.kind==='video'){
      const params=sender.getParameters();
@@ -357,7 +362,7 @@ async function showConnType(pc){
  try{
   const stats=await pc.getStats();let pair=null,local=null;
   stats.forEach(r=>{if(r.type==='candidate-pair'&&r.state==='succeeded'&&r.nominated)pair=r});
-  if(pair)local=stats.get(pair.localCandidateId);
+  if(pair){local=stats.get(pair.localCandidateId);const remote=stats.get(pair.remoteCandidateId);if(remote&&remote.candidateType==='relay')local=remote}
   const type=local?local.candidateType:'';
   if(type==='relay'){
    relaySeconds+=5;
