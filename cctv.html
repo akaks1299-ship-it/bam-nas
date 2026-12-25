@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>공기계 CCTV v10</title>
+<title>공기계 CCTV v11</title>
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js">
 
 
@@ -72,6 +72,15 @@ async function heartbeat(code){
 }
 function startFramePoll(code){pollFrame(code);heartbeat(code);
  setInterval(()=>pollFrame(code),700);setInterval(()=>heartbeat(code),10000)}
+let rot=0;
+$('rotate').onclick=()=>{
+ rot=(rot+90)%360;
+ [$('remote'),$('frameView')].forEach(el=>{
+  el.style.transform='rotate('+rot+'deg)';
+  el.style.maxHeight=(rot%180===90)?'92vw':'68vh';
+ });
+ status('화면 '+rot+'도 회전');
+};
 $('viewDim').onclick=()=>{
  const dark=document.body.style.filter==='brightness(0.35)';
  document.body.style.filter=dark?'':'brightness(0.35)';
@@ -183,7 +192,7 @@ label{font-size:14px;color:#ccc}
 </style>
 </head>
 <body>
-<h2>📹 공기계 CCTV v10</h2>
+<h2>📹 공기계 CCTV v11</h2>
 <div class="row">
 <button id="camBtn">카메라 폰으로 쓰기</button>
 <button id="viewBtn" class="gray">내 폰에서 보기</button>
@@ -209,7 +218,7 @@ label{font-size:14px;color:#ccc}
 <button id="startView">연결해서 보기</button>
 <div class="row"><button id="snap" class="gray">사진 찍기</button><button id="viewRec" class="gray">녹화 시작</button></div>
 <div class="row"><button id="full" class="gray">전체화면</button><button id="mute" class="gray">소리 켜기/끄기</button></div>
-<div class="row"><button id="viewDim" class="gray">화면 어둡게</button><button id="saveFrame" class="gray">지금 화면 저장</button></div>
+<div class="row"><button id="viewDim" class="gray">화면 어둡게</button><button id="saveFrame" class="gray">지금 화면 저장</button><button id="rotate" class="gray">화면 회전</button></div>
 <img id="frameView" style="width:100%;background:#000;border-radius:12px;margin-top:10px" alt="">
 <video id="remote" autoplay playsinline controls style="display:none"></video>
 </div>
@@ -250,9 +259,20 @@ $('startCam').onclick=async()=>{
  peer.on('call',call=>{call.answer(stream);status('보기 폰 연결 요청 받음 — 전송 중');
   const pc=call.peerConnection;
   if(pc){pc.oniceconnectionstatechange=()=>status('전송 상태: '+pc.iceConnectionState);
-   pc.getSenders().forEach(sender=>{if(sender.track&&sender.track.kind==='video'){
-    const params=sender.getParameters();params.encodings=[{maxBitrate:350000,maxFramerate:15}];
-    sender.setParameters(params).catch(()=>{})}})}});
+   const adjust=async()=>{
+    let relay=true;
+    try{const stats=await pc.getStats();let pair=null;
+     stats.forEach(r=>{if(r.type==='candidate-pair'&&r.state==='succeeded'&&r.nominated)pair=r});
+     if(pair){const local=stats.get(pair.localCandidateId);relay=local&&local.candidateType==='relay'}
+    }catch(e){}
+    pc.getSenders().forEach(sender=>{if(sender.track&&sender.track.kind==='video'){
+     const params=sender.getParameters();
+     params.encodings=[relay?{maxBitrate:350000,maxFramerate:15}:{maxBitrate:2500000,maxFramerate:30}];
+     sender.setParameters(params).catch(()=>{})}});
+    status(relay?'중계 연결 — 화질 낮춤 (한도 절약)':'와이파이 직접 연결 — 고화질');
+   };
+   adjust();setInterval(adjust,10000);
+  }});
  peer.on('connection',c=>{conns.push(c);c.on('close',()=>conns=conns.filter(x=>x!==c))});
  peer.on('error',e=>status('연결 오류: '+e.type+' (코드가 이미 쓰이는 중일 수 있어)'));
  startMotion();startFrameUpload(code);startRing();
@@ -397,6 +417,15 @@ async function heartbeat(code){
 }
 function startFramePoll(code){pollFrame(code);heartbeat(code);
  setInterval(()=>pollFrame(code),700);setInterval(()=>heartbeat(code),10000)}
+let rot=0;
+$('rotate').onclick=()=>{
+ rot=(rot+90)%360;
+ [$('remote'),$('frameView')].forEach(el=>{
+  el.style.transform='rotate('+rot+'deg)';
+  el.style.maxHeight=(rot%180===90)?'92vw':'68vh';
+ });
+ status('화면 '+rot+'도 회전');
+};
 $('viewDim').onclick=()=>{
  const dark=document.body.style.filter==='brightness(0.35)';
  document.body.style.filter=dark?'':'brightness(0.35)';
