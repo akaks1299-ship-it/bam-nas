@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>공기계 CCTV v3</title>
+<title>공기계 CCTV v4</title>
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js">
 // --- CCTV 부가 기능 ---
 let facing='environment',torchOn=false;
@@ -70,7 +70,7 @@ label{font-size:14px;color:#ccc}
 </style>
 </head>
 <body>
-<h2>📹 공기계 CCTV v3</h2>
+<h2>📹 공기계 CCTV v4</h2>
 <div class="row">
 <button id="camBtn">카메라 폰으로 쓰기</button>
 <button id="viewBtn" class="gray">내 폰에서 보기</button>
@@ -102,12 +102,19 @@ label{font-size:14px;color:#ccc}
 <script>
 const $=id=>document.getElementById(id);
 const status=t=>$('status').textContent=t;
-const iceConfig=()=>({iceServers:[
- {urls:'stun:stun.l.google.com:19302'},
- {urls:'turn:openrelay.metered.ca:80',username:'openrelayproject',credential:'openrelayproject'},
- {urls:'turn:openrelay.metered.ca:443',username:'openrelayproject',credential:'openrelayproject'},
- {urls:'turn:openrelay.metered.ca:443?transport=tcp',username:'openrelayproject',credential:'openrelayproject'}
-]});
+async function iceConfig(){
+ const expiry=Math.floor(Date.now()/1000)+86400;
+ const username=String(expiry);
+ const key=await crypto.subtle.importKey('raw',new TextEncoder().encode('openrelayprojectsecret'),{name:'HMAC',hash:'SHA-1'},false,['sign']);
+ const sig=await crypto.subtle.sign('HMAC',key,new TextEncoder().encode(username));
+ const credential=btoa(String.fromCharCode(...new Uint8Array(sig)));
+ return {iceServers:[
+  {urls:'stun:stun.l.google.com:19302'},
+  {urls:'turn:staticauth.openrelay.metered.ca:80',username,credential},
+  {urls:'turn:staticauth.openrelay.metered.ca:443',username,credential},
+  {urls:'turn:staticauth.openrelay.metered.ca:443?transport=tcp',username,credential}
+ ]};
+}
 const peerId=code=>'dobeom-cctv-'+code.trim().toLowerCase().replace(/[^a-z0-9-]/g,'');
 let peer=null,stream=null,conns=[],lastAlert=0,prev=null;
 
@@ -127,7 +134,7 @@ $('startCam').onclick=async()=>{
  }catch(e){return status('카메라 권한 실패: '+e.message)}
  $('local').srcObject=stream; wakeLock();
  if(peer)peer.destroy();
- peer=new Peer(peerId(code),{config:iceConfig()});
+ peer=new Peer(peerId(code),{config:await iceConfig()});
  peer.on('open',()=>status('대기 중… 내 폰에서 같은 코드로 연결해줘'));
  peer.on('call',call=>{call.answer(stream);status('보기 폰 연결 요청 받음 — 전송 중');
   const pc=call.peerConnection;
@@ -168,7 +175,7 @@ $('startView').onclick=async()=>{
  localStorage.setItem('cctv-code',code);
  if('Notification' in window&&Notification.permission==='default')await Notification.requestPermission();
  if(peer)peer.destroy();
- peer=new Peer({config:iceConfig()});
+ peer=new Peer({config:await iceConfig()});
  peer.on('open',()=>{
   status('연결 중…');
   const call=peer.call(peerId(code),emptyStream());
