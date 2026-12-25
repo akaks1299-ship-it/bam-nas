@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>공기계 CCTV v2</title>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js">
+// --- CCTV 부가 기능 ---
+let facing='environment',torchOn=false;
+async function restartCamera(){
+ if(!stream)return;
+ const old=stream;
+ try{
+  stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:facing,width:{ideal:1280},height:{ideal:720}},audio:$('audio').checked});
+  $('local').srcObject=stream;old.getTracks().forEach(t=>t.stop());
+  status('카메라 전환됨 — 다시 연결해줘');
+ }catch(e){status('전환 실패: '+e.message)}
+}
+$('flip').onclick=()=>{facing=facing==='environment'?'user':'environment';restartCamera()};
+$('torch').onclick=async()=>{
+ const track=stream&&stream.getVideoTracks()[0];if(!track)return status('카메라 먼저 시작해줘');
+ try{torchOn=!torchOn;await track.applyConstraints({advanced:[{torch:torchOn}]});status(torchOn?'손전등 켜짐':'손전등 꺼짐')}
+ catch(e){status('이 폰은 손전등 제어가 안 돼')}
+};
+$('dim').onclick=()=>{
+ const v=$('local');const dark=v.style.filter==='brightness(0.05)';
+ v.style.filter=dark?'':'brightness(0.05)';document.body.style.background=dark?'#111':'#000';
+ status(dark?'화면 밝게':'화면 어둡게 (카메라는 계속 작동)');
+};
+function recorder(getStream,btn,label){
+ let rec=null,chunks=[];
+ btn.onclick=()=>{
+  if(rec&&rec.state==='recording'){rec.stop();return}
+  const s=getStream();if(!s)return status('영상 먼저 연결해줘');
+  chunks=[];rec=new MediaRecorder(s);
+  rec.ondataavailable=e=>chunks.push(e.data);
+  rec.onstop=()=>{
+   const a=document.createElement('a');
+   a.href=URL.createObjectURL(new Blob(chunks,{type:'video/webm'}));
+   a.download=label+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'.webm';a.click();
+   btn.textContent='녹화 시작';status('녹화 저장됨');
+  };
+  rec.start();btn.textContent='녹화 중지';status('녹화 중…');
+ };
+}
+recorder(()=>stream,$('camRec'),'cctv-camera');
+recorder(()=>$('remote').srcObject,$('viewRec'),'cctv-view');
+$('snap').onclick=()=>{
+ const v=$('remote');if(!v.videoWidth)return status('영상 먼저 연결해줘');
+ const c=document.createElement('canvas');c.width=v.videoWidth;c.height=v.videoHeight;
+ const x=c.getContext('2d');x.drawImage(v,0,0);
+ x.fillStyle='yellow';x.font='28px sans-serif';x.fillText(new Date().toLocaleString(),16,c.height-16);
+ const a=document.createElement('a');a.href=c.toDataURL('image/jpeg',.9);
+ a.download='cctv-'+Date.now()+'.jpg';a.click();status('사진 저장됨');
+};
+$('full').onclick=()=>{const v=$('remote');if(v.requestFullscreen)v.requestFullscreen()};
+$('mute').onclick=()=>{const v=$('remote');v.muted=!v.muted;status(v.muted?'소리 끔':'소리 켬')};
+if(navigator.getBattery)navigator.getBattery().then(b=>{
+ const show=()=>$('battery').textContent='배터리 '+Math.round(b.level*100)+'%'+(b.charging?' (충전 중)':'');
+ b.onlevelchange=show;b.onchargingchange=show;show();
+});
+</script>
+<style>
+body{margin:0;font-family:sans-serif;background:#111;color:#eee;padding:16px}
+h2{margin:4px 0 12px}button,input,select{font-size:17px;padding:12px;border-radius:10px;border:0;margin:4px 0;width:100%;box-sizing:border-box}
+button{background:#2563eb;color:#fff;font-weight:700}.gray{background:#374151}
+video{width:100%;background:#000;border-radius:12px;margin-top:10px}
+#status{color:#fbbf24;min-height:24px;margin:8px 0}.row{display:flex;gap:8px}.row>*{flex:1}
+label{font-size:14px;color:#ccc}
+</style>
+</head>
+<body>
+<h2>📹 공기계 CCTV v2</h2>
+<div class="row">
+<button id="camBtn">카메라 폰으로 쓰기</button>
+<button id="viewBtn" class="gray">내 폰에서 보기</button>
+</div>
+<div id="status">역할을 골라줘</div>
+
+<div id="camPanel" style="display:none">
+<label>연결 코드 (길게 만들수록 안전해)</label>
+<input id="camCode" placeholder="예: dobeom1234">
+<label><input type="checkbox" id="audio" style="width:auto"> 소리도 보내기</label>
+<label>움직임 감지 민감도</label>
+<select id="sensitivity"><option value="0.08">낮음</option><option value="0.04" selected>보통</option><option value="0.015">높음</option></select>
+<button id="startCam">카메라 시작</button>
+<div class="row"><button id="torch" class="gray">손전등</button><button id="flip" class="gray">전후면 전환</button></div>
+<div class="row"><button id="dim" class="gray">화면 어둡게</button><button id="camRec" class="gray">녹화 시작</button></div>
+<div id="battery"></div>
+<video id="local" autoplay playsinline muted></video>
+</div>
+
+<div id="viewPanel" style="display:none">
+<label>카메라 폰과 같은 연결 코드</label>
+<input id="viewCode" placeholder="예: dobeom1234">
+<button id="startView">연결해서 보기</button>
+<div class="row"><button id="snap" class="gray">사진 찍기</button><button id="viewRec" class="gray">녹화 시작</button></div>
+<div class="row"><button id="full" class="gray">전체화면</button><button id="mute" class="gray">소리 켜기/끄기</button></div>
+<video id="remote" autoplay playsinline controls></video>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const status=t=>$('status').textContent=t;
+const peerId=code=>'dobeom-cctv-'+code.trim().toLowerCase().replace(/[^a-z0-9-]/g,'');
+let peer=null,stream=null,conns=[],lastAlert=0,prev=null;
+
+$('camBtn').onclick=()=>{$('camPanel').style.display='block';$('viewPanel').style.display='none';status('공기계에서 카메라 시작을 눌러줘')};
+$('viewBtn').onclick=()=>{$('viewPanel').style.display='block';$('camPanel').style.display='none';status('카메라 코드 입력하고 연결해줘')};
+
+async function wakeLock(){try{await navigator.wakeLock.request('screen')}catch(e){}}
+
+$('startCam').onclick=async()=>{
+ const code=$('camCode').value.trim();
+ if(code.length<6)return status('코드는 6자 이상으로 해줘');
+ localStorage.setItem('cctv-code',code);
+ try{
+  stream=await navigator.mediaDevices.getUserMedia({
+   video:{facingMode:'environment',width:{ideal:1280},height:{ideal:720}},
+   audio:$('audio').checked});
+ }catch(e){return status('카메라 권한 실패: '+e.message)}
+ $('local').srcObject=stream; wakeLock();
+ if(peer)peer.destroy();
+ peer=new Peer(peerId(code));
+ peer.on('open',()=>status('대기 중… 내 폰에서 같은 코드로 연결해줘'));
+ peer.on('call',call=>{call.answer(stream);status('연결됨 — 전송 중')});
+ peer.on('connection',c=>{conns.push(c);c.on('close',()=>conns=conns.filter(x=>x!==c))});
+ peer.on('error',e=>status('연결 오류: '+e.type+' (코드가 이미 쓰이는 중일 수 있어)'));
+ startMotion();
+};
+
+function startMotion(){
+ const canvas=document.createElement('canvas');canvas.width=80;canvas.height=45;
+ const ctx=canvas.getContext('2d',{willReadFrequently:true});
+ setInterval(()=>{
+  if(!stream)return;
+  const v=$('local');if(v.readyState<2)return;
+  ctx.drawImage(v,0,0,80,45);
+  const d=ctx.getImageData(0,0,80,45).data;
+  const gray=new Float32Array(80*45);
+  for(let i=0;i<gray.length;i++)gray[i]=(d[i*4]+d[i*4+1]+d[i*4+2])/3;
+  if(prev){
+   let changed=0;
+   for(let i=0;i<gray.length;i++)if(Math.abs(gray[i]-prev[i])>28)changed++;
+   const ratio=changed/gray.length;
+   if(ratio>parseFloat($('sensitivity').value)&&Date.now()-lastAlert>30000){
+    lastAlert=Date.now();
+    status('움직임 감지! '+new Date().toLocaleTimeString());
+    conns.forEach(c=>{try{c.send({type:'motion',at:Date.now()})}catch(e){}});
+    if(navigator.vibrate)navigator.vibrate(200);
+   }
+  }
+  prev=gray;
+ },700);
+}
+
+$('startView').onclick=async()=>{
+ const code=$('viewCode').value.trim();
+ if(code.length<6)return status('코드는 6자 이상으로 해줘');
+ localStorage.setItem('cctv-code',code);
+ if('Notification' in window&&Notification.permission==='default')await Notification.requestPermission();
+ if(peer)peer.destroy();
+ peer=new Peer();
+ peer.on('open',()=>{
+  status('연결 중…');
+  const call=peer.call(peerId(code),emptyStream());
+  call.on('stream',s=>{$('remote').srcObject=s;status('연결됨 — 보는 중')});
+  call.on('error',e=>status('연결 실패: '+e.message));
+  const conn=peer.connect(peerId(code));
+  conn.on('data',msg=>{
+   if(msg&&msg.type==='motion'){
+    status('🚨 움직임 감지! '+new Date(msg.at).toLocaleTimeString());
+    if(navigator.vibrate)navigator.vibrate([300,100,300]);
+    beep();
+    if('Notification' in window&&Notification.permission==='granted')
+     new Notification('공기계 CCTV',{body:'움직임이 감지됐어'});
+   }
+  });
+ });
+ peer.on('error',e=>status('연결 오류: '+e.type));
+};
+function emptyStream(){
+ const c=document.createElement('canvas');c.width=2;c.height=2;
+ return c.captureStream(1);
+}
+function beep(){
+ try{const a=new AudioContext(),o=a.createOscillator(),g=a.createGain();
+ o.connect(g);g.connect(a.destination);o.frequency.value=880;g.gain.value=.15;
+ o.start();o.stop(a.currentTime+.4)}catch(e){}
+}
+const saved=localStorage.getItem('cctv-code');
+if(saved){$('camCode').value=saved;$('viewCode').value=saved}
+
+// --- CCTV 부가 기능 ---
+let facing='environment',torchOn=false;
+async function restartCamera(){
+ if(!stream)return;
+ const old=stream;
+ try{
+  stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:facing,width:{ideal:1280},height:{ideal:720}},audio:$('audio').checked});
+  $('local').srcObject=stream;old.getTracks().forEach(t=>t.stop());
+  status('카메라 전환됨 — 다시 연결해줘');
+ }catch(e){status('전환 실패: '+e.message)}
+}
+$('flip').onclick=()=>{facing=facing==='environment'?'user':'environment';restartCamera()};
+$('torch').onclick=async()=>{
+ const track=stream&&stream.getVideoTracks()[0];if(!track)return status('카메라 먼저 시작해줘');
+ try{torchOn=!torchOn;await track.applyConstraints({advanced:[{torch:torchOn}]});status(torchOn?'손전등 켜짐':'손전등 꺼짐')}
+ catch(e){status('이 폰은 손전등 제어가 안 돼')}
+};
+$('dim').onclick=()=>{
+ const v=$('local');const dark=v.style.filter==='brightness(0.05)';
+ v.style.filter=dark?'':'brightness(0.05)';document.body.style.background=dark?'#111':'#000';
+ status(dark?'화면 밝게':'화면 어둡게 (카메라는 계속 작동)');
+};
+function recorder(getStream,btn,label){
+ let rec=null,chunks=[];
+ btn.onclick=()=>{
+  if(rec&&rec.state==='recording'){rec.stop();return}
+  const s=getStream();if(!s)return status('영상 먼저 연결해줘');
+  chunks=[];rec=new MediaRecorder(s);
+  rec.ondataavailable=e=>chunks.push(e.data);
+  rec.onstop=()=>{
+   const a=document.createElement('a');
+   a.href=URL.createObjectURL(new Blob(chunks,{type:'video/webm'}));
+   a.download=label+'-'+new Date().toISOString().replace(/[:.]/g,'-')+'.webm';a.click();
+   btn.textContent='녹화 시작';status('녹화 저장됨');
+  };
+  rec.start();btn.textContent='녹화 중지';status('녹화 중…');
+ };
+}
+recorder(()=>stream,$('camRec'),'cctv-camera');
+recorder(()=>$('remote').srcObject,$('viewRec'),'cctv-view');
+$('snap').onclick=()=>{
+ const v=$('remote');if(!v.videoWidth)return status('영상 먼저 연결해줘');
+ const c=document.createElement('canvas');c.width=v.videoWidth;c.height=v.videoHeight;
+ const x=c.getContext('2d');x.drawImage(v,0,0);
+ x.fillStyle='yellow';x.font='28px sans-serif';x.fillText(new Date().toLocaleString(),16,c.height-16);
+ const a=document.createElement('a');a.href=c.toDataURL('image/jpeg',.9);
+ a.download='cctv-'+Date.now()+'.jpg';a.click();status('사진 저장됨');
+};
+$('full').onclick=()=>{const v=$('remote');if(v.requestFullscreen)v.requestFullscreen()};
+$('mute').onclick=()=>{const v=$('remote');v.muted=!v.muted;status(v.muted?'소리 끔':'소리 켬')};
+if(navigator.getBattery)navigator.getBattery().then(b=>{
+ const show=()=>$('battery').textContent='배터리 '+Math.round(b.level*100)+'%'+(b.charging?' (충전 중)':'');
+ b.onlevelchange=show;b.onchargingchange=show;show();
+});
+</script>
+</body>
+</html>
