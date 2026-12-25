@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>공기계 CCTV v4</title>
+<title>공기계 CCTV v5</title>
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js">
 // --- CCTV 부가 기능 ---
 let facing='environment',torchOn=false;
@@ -65,12 +65,12 @@ body{margin:0;font-family:sans-serif;background:#111;color:#eee;padding:16px}
 h2{margin:4px 0 12px}button,input,select{font-size:17px;padding:12px;border-radius:10px;border:0;margin:4px 0;width:100%;box-sizing:border-box}
 button{background:#2563eb;color:#fff;font-weight:700}.gray{background:#374151}
 video{width:100%;background:#000;border-radius:12px;margin-top:10px}
-#status{color:#fbbf24;min-height:24px;margin:8px 0}.row{display:flex;gap:8px}.row>*{flex:1}
+#status{color:#fbbf24;min-height:24px;margin:8px 0}.row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1 1 140px;min-width:0}
 label{font-size:14px;color:#ccc}
 </style>
 </head>
 <body>
-<h2>📹 공기계 CCTV v4</h2>
+<h2>📹 공기계 CCTV v5</h2>
 <div class="row">
 <button id="camBtn">카메라 폰으로 쓰기</button>
 <button id="viewBtn" class="gray">내 폰에서 보기</button>
@@ -79,7 +79,7 @@ label{font-size:14px;color:#ccc}
 
 <div id="camPanel" style="display:none">
 <label>연결 코드 (길게 만들수록 안전해)</label>
-<input id="camCode" placeholder="예: dobeom1234">
+<input id="camCode" placeholder="예: dobeom1234"><button id="genCode" class="gray">긴 코드 자동 만들기</button>
 <label><input type="checkbox" id="audio" style="width:auto"> 소리도 보내기</label>
 <label>움직임 감지 민감도</label>
 <select id="sensitivity"><option value="0.08">낮음</option><option value="0.04" selected>보통</option><option value="0.015">높음</option></select>
@@ -206,6 +206,11 @@ function beep(){
  o.connect(g);g.connect(a.destination);o.frequency.value=880;g.gain.value=.15;
  o.start();o.stop(a.currentTime+.4)}catch(e){}
 }
+$('genCode').onclick=()=>{
+ const c='cctv-'+Math.random().toString(36).slice(2,10)+Math.random().toString(36).slice(2,6);
+ $('camCode').value=c;localStorage.setItem('cctv-code',c);
+ status('이 코드를 보기 폰에도 똑같이 입력해줘: '+c);
+};
 const saved=localStorage.getItem('cctv-code');
 if(saved){$('camCode').value=saved;$('viewCode').value=saved}
 
