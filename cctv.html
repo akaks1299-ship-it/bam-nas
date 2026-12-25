@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>공기계 CCTV v8</title>
+<title>공기계 CCTV v9</title>
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js">
 
 // --- 프레임 중계 (WebRTC가 막힐 때) ---
@@ -54,6 +54,23 @@ async function heartbeat(code){
 }
 function startFramePoll(code){pollFrame(code);heartbeat(code);
  setInterval(()=>pollFrame(code),700);setInterval(()=>heartbeat(code),10000)}
+$('viewDim').onclick=()=>{
+ const dark=document.body.style.filter==='brightness(0.35)';
+ document.body.style.filter=dark?'':'brightness(0.35)';
+ $('viewDim').textContent=dark?'화면 어둡게':'화면 밝게';
+};
+$('saveFrame').onclick=()=>{
+ const img=$('frameView'),v=$('remote');
+ const src=(v.style.display!=='none'&&v.videoWidth)?v:img;
+ const w=src.videoWidth||src.naturalWidth,h=src.videoHeight||src.naturalHeight;
+ if(!w)return status('저장할 화면이 없어');
+ const c=document.createElement('canvas');c.width=w;c.height=h;
+ const x=c.getContext('2d');x.drawImage(src,0,0,w,h);
+ x.fillStyle='yellow';x.font='24px sans-serif';x.fillText(new Date().toLocaleString(),14,h-14);
+ const a=document.createElement('a');a.href=c.toDataURL('image/jpeg',.92);
+ a.download='cctv-'+new Date().toISOString().replace(/[:.]/g,'-')+'.jpg';a.click();
+ status('화면 저장됨');
+};
 // --- CCTV 부가 기능 ---
 let facing='environment',torchOn=false;
 async function restartCamera(){
@@ -113,13 +130,14 @@ if(navigator.getBattery)navigator.getBattery().then(b=>{
 body{margin:0;font-family:sans-serif;background:#111;color:#eee;padding:16px}
 h2{margin:4px 0 12px}button,input,select{font-size:17px;padding:12px;border-radius:10px;border:0;margin:4px 0;width:100%;box-sizing:border-box}
 button{background:#2563eb;color:#fff;font-weight:700}.gray{background:#374151}
-video{width:100%;background:#000;border-radius:12px;margin-top:10px}
+video,#frameView{width:100%;max-height:68vh;object-fit:contain;background:#000;border-radius:12px;margin-top:10px}
+body{max-width:1100px;margin:auto}
 #status{color:#fbbf24;min-height:24px;margin:8px 0}.row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1 1 140px;min-width:0}
 label{font-size:14px;color:#ccc}
 </style>
 </head>
 <body>
-<h2>📹 공기계 CCTV v8</h2>
+<h2>📹 공기계 CCTV v9</h2>
 <div class="row">
 <button id="camBtn">카메라 폰으로 쓰기</button>
 <button id="viewBtn" class="gray">내 폰에서 보기</button>
@@ -145,6 +163,7 @@ label{font-size:14px;color:#ccc}
 <button id="startView">연결해서 보기</button>
 <div class="row"><button id="snap" class="gray">사진 찍기</button><button id="viewRec" class="gray">녹화 시작</button></div>
 <div class="row"><button id="full" class="gray">전체화면</button><button id="mute" class="gray">소리 켜기/끄기</button></div>
+<div class="row"><button id="viewDim" class="gray">화면 어둡게</button><button id="saveFrame" class="gray">지금 화면 저장</button></div>
 <img id="frameView" style="width:100%;background:#000;border-radius:12px;margin-top:10px" alt="">
 <video id="remote" autoplay playsinline controls style="display:none"></video>
 </div>
@@ -313,6 +332,23 @@ async function heartbeat(code){
 }
 function startFramePoll(code){pollFrame(code);heartbeat(code);
  setInterval(()=>pollFrame(code),700);setInterval(()=>heartbeat(code),10000)}
+$('viewDim').onclick=()=>{
+ const dark=document.body.style.filter==='brightness(0.35)';
+ document.body.style.filter=dark?'':'brightness(0.35)';
+ $('viewDim').textContent=dark?'화면 어둡게':'화면 밝게';
+};
+$('saveFrame').onclick=()=>{
+ const img=$('frameView'),v=$('remote');
+ const src=(v.style.display!=='none'&&v.videoWidth)?v:img;
+ const w=src.videoWidth||src.naturalWidth,h=src.videoHeight||src.naturalHeight;
+ if(!w)return status('저장할 화면이 없어');
+ const c=document.createElement('canvas');c.width=w;c.height=h;
+ const x=c.getContext('2d');x.drawImage(src,0,0,w,h);
+ x.fillStyle='yellow';x.font='24px sans-serif';x.fillText(new Date().toLocaleString(),14,h-14);
+ const a=document.createElement('a');a.href=c.toDataURL('image/jpeg',.92);
+ a.download='cctv-'+new Date().toISOString().replace(/[:.]/g,'-')+'.jpg';a.click();
+ status('화면 저장됨');
+};
 // --- CCTV 부가 기능 ---
 let facing='environment',torchOn=false;
 async function restartCamera(){
