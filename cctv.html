@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>공기계 CCTV v7</title>
+<title>공기계 CCTV v8</title>
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js">
 
 // --- 프레임 중계 (WebRTC가 막힐 때) ---
@@ -119,7 +119,7 @@ label{font-size:14px;color:#ccc}
 </style>
 </head>
 <body>
-<h2>📹 공기계 CCTV v7</h2>
+<h2>📹 공기계 CCTV v8</h2>
 <div class="row">
 <button id="camBtn">카메라 폰으로 쓰기</button>
 <button id="viewBtn" class="gray">내 폰에서 보기</button>
@@ -153,16 +153,12 @@ label{font-size:14px;color:#ccc}
 const $=id=>document.getElementById(id);
 const status=t=>$('status').textContent=t;
 async function iceConfig(){
- const expiry=Math.floor(Date.now()/1000)+86400;
- const username=String(expiry);
- const key=await crypto.subtle.importKey('raw',new TextEncoder().encode('openrelayprojectsecret'),{name:'HMAC',hash:'SHA-1'},false,['sign']);
- const sig=await crypto.subtle.sign('HMAC',key,new TextEncoder().encode(username));
- const credential=btoa(String.fromCharCode(...new Uint8Array(sig)));
  return {iceServers:[
-  {urls:'stun:stun.l.google.com:19302'},
-  {urls:'turn:staticauth.openrelay.metered.ca:80',username,credential},
-  {urls:'turn:staticauth.openrelay.metered.ca:443',username,credential},
-  {urls:'turn:staticauth.openrelay.metered.ca:443?transport=tcp',username,credential}
+  {urls:'stun:stun.relay.metered.ca:80'},
+  {urls:'turn:global.relay.metered.ca:80',username:'aecdc80d2f239733b5d77443',credential:'85BGxhnNfvD6uRuf'},
+  {urls:'turn:global.relay.metered.ca:80?transport=tcp',username:'aecdc80d2f239733b5d77443',credential:'85BGxhnNfvD6uRuf'},
+  {urls:'turn:global.relay.metered.ca:443',username:'aecdc80d2f239733b5d77443',credential:'85BGxhnNfvD6uRuf'},
+  {urls:'turns:global.relay.metered.ca:443?transport=tcp',username:'aecdc80d2f239733b5d77443',credential:'85BGxhnNfvD6uRuf'}
  ]};
 }
 const peerId=code=>'dobeom-cctv-'+code.trim().toLowerCase().replace(/[^a-z0-9-]/g,'');
@@ -188,7 +184,10 @@ $('startCam').onclick=async()=>{
  peer.on('open',()=>status('대기 중… 내 폰에서 같은 코드로 연결해줘'));
  peer.on('call',call=>{call.answer(stream);status('보기 폰 연결 요청 받음 — 전송 중');
   const pc=call.peerConnection;
-  if(pc)pc.oniceconnectionstatechange=()=>status('전송 상태: '+pc.iceConnectionState)});
+  if(pc){pc.oniceconnectionstatechange=()=>status('전송 상태: '+pc.iceConnectionState);
+   pc.getSenders().forEach(sender=>{if(sender.track&&sender.track.kind==='video'){
+    const params=sender.getParameters();params.encodings=[{maxBitrate:350000,maxFramerate:15}];
+    sender.setParameters(params).catch(()=>{})}})}});
  peer.on('connection',c=>{conns.push(c);c.on('close',()=>conns=conns.filter(x=>x!==c))});
  peer.on('error',e=>status('연결 오류: '+e.type+' (코드가 이미 쓰이는 중일 수 있어)'));
  startMotion();startFrameUpload(code);
@@ -230,7 +229,7 @@ $('startView').onclick=async()=>{
  peer.on('open',()=>{
   status('연결 중…');
   const call=peer.call(peerId(code),emptyStream());
-  call.on('stream',s=>{$('remote').srcObject=s;$('remote').play().catch(()=>{});status('연결됨 — 보는 중')});
+  call.on('stream',s=>{$('remote').srcObject=s;$('remote').style.display='block';$('frameView').style.display='none';$('remote').play().catch(()=>{});status('연결됨 — 영상으로 보는 중')});
   const pc=call.peerConnection;
   if(pc)pc.oniceconnectionstatechange=()=>status('연결 상태: '+pc.iceConnectionState);
   setTimeout(()=>{if(!$('remote').srcObject)status('아직 영상 없음 — 카메라 폰 화면 켜져 있는지, 같은 코드인지 확인해줘')},15000);
