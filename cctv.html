@@ -3,8 +3,42 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>공기계 CCTV v5</title>
+<title>공기계 CCTV v6</title>
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js">
+
+// --- 프레임 중계 (WebRTC가 막힐 때) ---
+const FS='https://firestore.googleapis.com/v1/projects/brave-gate-dlhpf/databases/ai-studio-dc1b655c-e98f-4166-ab79-b16c40ed8095/documents/cctvFrames/';
+let alertAt=0,lastSeenAlert=0;
+async function uploadFrame(code){
+ const v=$('local');if(!v.videoWidth)return;
+ const c=document.createElement('canvas');c.width=640;c.height=Math.round(640*v.videoHeight/v.videoWidth);
+ c.getContext('2d').drawImage(v,0,0,c.width,c.height);
+ const frame=c.toDataURL('image/jpeg',.6);
+ try{
+  const r=await fetch(FS+encodeURIComponent(code),{method:'PATCH',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({fields:{frame:{stringValue:frame},alertAt:{integerValue:String(alertAt)},updatedAt:{integerValue:String(Date.now())}}})});
+  if(!r.ok)status('프레임 전송 실패 '+r.status);
+ }catch(e){}
+}
+function startFrameUpload(code){uploadFrame(code);setInterval(()=>uploadFrame(code),2000)}
+async function pollFrame(code){
+ try{
+  const r=await fetch(FS+encodeURIComponent(code));
+  if(!r.ok){status('카메라 프레임 없음 — 카메라 시작했는지 확인해줘');return}
+  const d=await r.json();const f=d.fields||{};
+  if(f.frame)$('frameView').src=f.frame.stringValue;
+  const at=parseInt((f.alertAt||{}).integerValue||'0');
+  if(at>lastSeenAlert&&lastSeenAlert!==0){
+   status('🚨 움직임 감지! '+new Date(at).toLocaleTimeString());
+   if(navigator.vibrate)navigator.vibrate([300,100,300]);beep();
+   if('Notification' in window&&Notification.permission==='granted')new Notification('공기계 CCTV',{body:'움직임이 감지됐어'});
+  }
+  if(at)lastSeenAlert=Math.max(lastSeenAlert,at);
+  const upd=parseInt((f.updatedAt||{}).integerValue||'0');
+  if(upd)status('보는 중 — '+Math.max(0,Math.round((Date.now()-upd)/1000))+'초 전 화면');
+ }catch(e){}
+}
+function startFramePoll(code){pollFrame(code);setInterval(()=>pollFrame(code),2000)}
 // --- CCTV 부가 기능 ---
 let facing='environment',torchOn=false;
 async function restartCamera(){
@@ -70,7 +104,7 @@ label{font-size:14px;color:#ccc}
 </style>
 </head>
 <body>
-<h2>📹 공기계 CCTV v5</h2>
+<h2>📹 공기계 CCTV v6</h2>
 <div class="row">
 <button id="camBtn">카메라 폰으로 쓰기</button>
 <button id="viewBtn" class="gray">내 폰에서 보기</button>
@@ -96,7 +130,8 @@ label{font-size:14px;color:#ccc}
 <button id="startView">연결해서 보기</button>
 <div class="row"><button id="snap" class="gray">사진 찍기</button><button id="viewRec" class="gray">녹화 시작</button></div>
 <div class="row"><button id="full" class="gray">전체화면</button><button id="mute" class="gray">소리 켜기/끄기</button></div>
-<video id="remote" autoplay playsinline controls></video>
+<img id="frameView" style="width:100%;background:#000;border-radius:12px;margin-top:10px" alt="">
+<video id="remote" autoplay playsinline controls style="display:none"></video>
 </div>
 
 <script>
@@ -141,7 +176,7 @@ $('startCam').onclick=async()=>{
   if(pc)pc.oniceconnectionstatechange=()=>status('전송 상태: '+pc.iceConnectionState)});
  peer.on('connection',c=>{conns.push(c);c.on('close',()=>conns=conns.filter(x=>x!==c))});
  peer.on('error',e=>status('연결 오류: '+e.type+' (코드가 이미 쓰이는 중일 수 있어)'));
- startMotion();
+ startMotion();startFrameUpload(code);
 };
 
 function startMotion(){
@@ -159,7 +194,7 @@ function startMotion(){
    for(let i=0;i<gray.length;i++)if(Math.abs(gray[i]-prev[i])>28)changed++;
    const ratio=changed/gray.length;
    if(ratio>parseFloat($('sensitivity').value)&&Date.now()-lastAlert>30000){
-    lastAlert=Date.now();
+    lastAlert=Date.now();alertAt=lastAlert;
     status('움직임 감지! '+new Date().toLocaleTimeString());
     conns.forEach(c=>{try{c.send({type:'motion',at:Date.now()})}catch(e){}});
     if(navigator.vibrate)navigator.vibrate(200);
@@ -176,6 +211,7 @@ $('startView').onclick=async()=>{
  if('Notification' in window&&Notification.permission==='default')await Notification.requestPermission();
  if(peer)peer.destroy();
  peer=new Peer({config:await iceConfig()});
+ startFramePoll(code);
  peer.on('open',()=>{
   status('연결 중…');
   const call=peer.call(peerId(code),emptyStream());
@@ -214,6 +250,40 @@ $('genCode').onclick=()=>{
 const saved=localStorage.getItem('cctv-code');
 if(saved){$('camCode').value=saved;$('viewCode').value=saved}
 
+
+// --- 프레임 중계 (WebRTC가 막힐 때) ---
+const FS='https://firestore.googleapis.com/v1/projects/brave-gate-dlhpf/databases/ai-studio-dc1b655c-e98f-4166-ab79-b16c40ed8095/documents/cctvFrames/';
+let alertAt=0,lastSeenAlert=0;
+async function uploadFrame(code){
+ const v=$('local');if(!v.videoWidth)return;
+ const c=document.createElement('canvas');c.width=640;c.height=Math.round(640*v.videoHeight/v.videoWidth);
+ c.getContext('2d').drawImage(v,0,0,c.width,c.height);
+ const frame=c.toDataURL('image/jpeg',.6);
+ try{
+  const r=await fetch(FS+encodeURIComponent(code),{method:'PATCH',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({fields:{frame:{stringValue:frame},alertAt:{integerValue:String(alertAt)},updatedAt:{integerValue:String(Date.now())}}})});
+  if(!r.ok)status('프레임 전송 실패 '+r.status);
+ }catch(e){}
+}
+function startFrameUpload(code){uploadFrame(code);setInterval(()=>uploadFrame(code),2000)}
+async function pollFrame(code){
+ try{
+  const r=await fetch(FS+encodeURIComponent(code));
+  if(!r.ok){status('카메라 프레임 없음 — 카메라 시작했는지 확인해줘');return}
+  const d=await r.json();const f=d.fields||{};
+  if(f.frame)$('frameView').src=f.frame.stringValue;
+  const at=parseInt((f.alertAt||{}).integerValue||'0');
+  if(at>lastSeenAlert&&lastSeenAlert!==0){
+   status('🚨 움직임 감지! '+new Date(at).toLocaleTimeString());
+   if(navigator.vibrate)navigator.vibrate([300,100,300]);beep();
+   if('Notification' in window&&Notification.permission==='granted')new Notification('공기계 CCTV',{body:'움직임이 감지됐어'});
+  }
+  if(at)lastSeenAlert=Math.max(lastSeenAlert,at);
+  const upd=parseInt((f.updatedAt||{}).integerValue||'0');
+  if(upd)status('보는 중 — '+Math.max(0,Math.round((Date.now()-upd)/1000))+'초 전 화면');
+ }catch(e){}
+}
+function startFramePoll(code){pollFrame(code);setInterval(()=>pollFrame(code),2000)}
 // --- CCTV 부가 기능 ---
 let facing='environment',torchOn=false;
 async function restartCamera(){
