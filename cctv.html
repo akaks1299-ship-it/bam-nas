@@ -3,9 +3,27 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>공기계 CCTV v9</title>
+<title>공기계 CCTV v10</title>
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js">
 
+
+let relaySeconds=parseFloat(localStorage.getItem('cctv-relay-sec-'+new Date().toISOString().slice(0,7))||'0');
+async function showConnType(pc){
+ try{
+  const stats=await pc.getStats();let pair=null,local=null;
+  stats.forEach(r=>{if(r.type==='candidate-pair'&&r.state==='succeeded'&&r.nominated)pair=r});
+  if(pair)local=stats.get(pair.localCandidateId);
+  const type=local?local.candidateType:'';
+  if(type==='relay'){
+   relaySeconds+=5;
+   localStorage.setItem('cctv-relay-sec-'+new Date().toISOString().slice(0,7),String(relaySeconds));
+   const usedMB=relaySeconds*350000/8/1000000;
+   $('connInfo').textContent='중계 한도 사용 중 — 이번 달 약 '+usedMB.toFixed(0)+'MB 사용, 잔여 약 '+Math.max(0,500-usedMB).toFixed(0)+'MB (추정)';
+  }else if(type){
+   $('connInfo').textContent='📶 와이파이/직접 연결 — 한도 사용 안 함';
+  }
+ }catch(e){}
+}
 // --- 프레임 중계 (WebRTC가 막힐 때) ---
 const FS='https://firestore.googleapis.com/v1/projects/brave-gate-dlhpf/databases/ai-studio-dc1b655c-e98f-4166-ab79-b16c40ed8095/documents/cctvFrames/';
 let alertAt=0,lastSeenAlert=0;
@@ -71,6 +89,34 @@ $('saveFrame').onclick=()=>{
  a.download='cctv-'+new Date().toISOString().replace(/[:.]/g,'-')+'.jpg';a.click();
  status('화면 저장됨');
 };
+
+// 움직임 전후 5초 자동 저장
+let ringChunks=[],ringRec=null,motionSaving=false;
+function startRing(){
+ if(!stream||ringRec)return;
+ try{
+  ringRec=new MediaRecorder(stream);
+  ringRec.ondataavailable=e=>{
+   if(e.data.size)ringChunks.push({t:Date.now(),data:e.data});
+   ringChunks=ringChunks.filter(c=>Date.now()-c.t<7000);
+  };
+  ringRec.start(1000);
+ }catch(e){}
+}
+function saveMotionClip(){
+ if(motionSaving||!ringChunks.length)return;
+ motionSaving=true;
+ const before=ringChunks.filter(c=>Date.now()-c.t<=6000).map(c=>c.data);
+ status('움직임 영상 저장 준비 중…');
+ setTimeout(()=>{
+  const after=ringChunks.map(c=>c.data);
+  const parts=before.length?before:after;
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob(parts,{type:'video/webm'}));
+  a.download='cctv-motion-'+new Date().toISOString().replace(/[:.]/g,'-')+'.webm';
+  a.click();motionSaving=false;status('움직임 영상 저장됨 (전후 약 5초)');
+ },5000);
+}
 // --- CCTV 부가 기능 ---
 let facing='environment',torchOn=false;
 async function restartCamera(){
@@ -137,12 +183,12 @@ label{font-size:14px;color:#ccc}
 </style>
 </head>
 <body>
-<h2>📹 공기계 CCTV v9</h2>
+<h2>📹 공기계 CCTV v10</h2>
 <div class="row">
 <button id="camBtn">카메라 폰으로 쓰기</button>
 <button id="viewBtn" class="gray">내 폰에서 보기</button>
 </div>
-<div id="status">역할을 골라줘</div>
+<div id="status">역할을 골라줘</div><div id="connInfo" style="color:#93c5fd;min-height:22px"></div>
 
 <div id="camPanel" style="display:none">
 <label>연결 코드 (길게 만들수록 안전해)</label>
@@ -209,7 +255,7 @@ $('startCam').onclick=async()=>{
     sender.setParameters(params).catch(()=>{})}})}});
  peer.on('connection',c=>{conns.push(c);c.on('close',()=>conns=conns.filter(x=>x!==c))});
  peer.on('error',e=>status('연결 오류: '+e.type+' (코드가 이미 쓰이는 중일 수 있어)'));
- startMotion();startFrameUpload(code);
+ startMotion();startFrameUpload(code);startRing();
 };
 
 function startMotion(){
@@ -229,7 +275,7 @@ function startMotion(){
    if(ratio>parseFloat($('sensitivity').value)&&Date.now()-lastAlert>30000){
     lastAlert=Date.now();alertAt=lastAlert;
     status('움직임 감지! '+new Date().toLocaleTimeString());
-    conns.forEach(c=>{try{c.send({type:'motion',at:Date.now()})}catch(e){}});
+    conns.forEach(c=>{try{c.send({type:'motion',at:Date.now()})}catch(e){}});saveMotionClip();
     if(navigator.vibrate)navigator.vibrate(200);
    }
   }
@@ -250,7 +296,8 @@ $('startView').onclick=async()=>{
   const call=peer.call(peerId(code),emptyStream());
   call.on('stream',s=>{$('remote').srcObject=s;$('remote').style.display='block';$('frameView').style.display='none';$('remote').play().catch(()=>{});status('연결됨 — 영상으로 보는 중')});
   const pc=call.peerConnection;
-  if(pc)pc.oniceconnectionstatechange=()=>status('연결 상태: '+pc.iceConnectionState);
+  if(pc){pc.oniceconnectionstatechange=()=>{status('연결 상태: '+pc.iceConnectionState);showConnType(pc)};
+  setInterval(()=>showConnType(pc),5000)}
   setTimeout(()=>{if(!$('remote').srcObject)status('아직 영상 없음 — 카메라 폰 화면 켜져 있는지, 같은 코드인지 확인해줘')},15000);
   call.on('error',e=>status('연결 실패: '+e.message));
   const conn=peer.connect(peerId(code));
@@ -284,6 +331,24 @@ const saved=localStorage.getItem('cctv-code');
 if(saved){$('camCode').value=saved;$('viewCode').value=saved}
 
 
+
+let relaySeconds=parseFloat(localStorage.getItem('cctv-relay-sec-'+new Date().toISOString().slice(0,7))||'0');
+async function showConnType(pc){
+ try{
+  const stats=await pc.getStats();let pair=null,local=null;
+  stats.forEach(r=>{if(r.type==='candidate-pair'&&r.state==='succeeded'&&r.nominated)pair=r});
+  if(pair)local=stats.get(pair.localCandidateId);
+  const type=local?local.candidateType:'';
+  if(type==='relay'){
+   relaySeconds+=5;
+   localStorage.setItem('cctv-relay-sec-'+new Date().toISOString().slice(0,7),String(relaySeconds));
+   const usedMB=relaySeconds*350000/8/1000000;
+   $('connInfo').textContent='중계 한도 사용 중 — 이번 달 약 '+usedMB.toFixed(0)+'MB 사용, 잔여 약 '+Math.max(0,500-usedMB).toFixed(0)+'MB (추정)';
+  }else if(type){
+   $('connInfo').textContent='📶 와이파이/직접 연결 — 한도 사용 안 함';
+  }
+ }catch(e){}
+}
 // --- 프레임 중계 (WebRTC가 막힐 때) ---
 const FS='https://firestore.googleapis.com/v1/projects/brave-gate-dlhpf/databases/ai-studio-dc1b655c-e98f-4166-ab79-b16c40ed8095/documents/cctvFrames/';
 let alertAt=0,lastSeenAlert=0;
@@ -349,6 +414,34 @@ $('saveFrame').onclick=()=>{
  a.download='cctv-'+new Date().toISOString().replace(/[:.]/g,'-')+'.jpg';a.click();
  status('화면 저장됨');
 };
+
+// 움직임 전후 5초 자동 저장
+let ringChunks=[],ringRec=null,motionSaving=false;
+function startRing(){
+ if(!stream||ringRec)return;
+ try{
+  ringRec=new MediaRecorder(stream);
+  ringRec.ondataavailable=e=>{
+   if(e.data.size)ringChunks.push({t:Date.now(),data:e.data});
+   ringChunks=ringChunks.filter(c=>Date.now()-c.t<7000);
+  };
+  ringRec.start(1000);
+ }catch(e){}
+}
+function saveMotionClip(){
+ if(motionSaving||!ringChunks.length)return;
+ motionSaving=true;
+ const before=ringChunks.filter(c=>Date.now()-c.t<=6000).map(c=>c.data);
+ status('움직임 영상 저장 준비 중…');
+ setTimeout(()=>{
+  const after=ringChunks.map(c=>c.data);
+  const parts=before.length?before:after;
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob(parts,{type:'video/webm'}));
+  a.download='cctv-motion-'+new Date().toISOString().replace(/[:.]/g,'-')+'.webm';
+  a.click();motionSaving=false;status('움직임 영상 저장됨 (전후 약 5초)');
+ },5000);
+}
 // --- CCTV 부가 기능 ---
 let facing='environment',torchOn=false;
 async function restartCamera(){
