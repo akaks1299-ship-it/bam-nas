@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>공기계 CCTV v2</title>
+<title>공기계 CCTV v3</title>
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js">
 // --- CCTV 부가 기능 ---
 let facing='environment',torchOn=false;
@@ -70,7 +70,7 @@ label{font-size:14px;color:#ccc}
 </style>
 </head>
 <body>
-<h2>📹 공기계 CCTV v2</h2>
+<h2>📹 공기계 CCTV v3</h2>
 <div class="row">
 <button id="camBtn">카메라 폰으로 쓰기</button>
 <button id="viewBtn" class="gray">내 폰에서 보기</button>
@@ -102,6 +102,12 @@ label{font-size:14px;color:#ccc}
 <script>
 const $=id=>document.getElementById(id);
 const status=t=>$('status').textContent=t;
+const iceConfig=()=>({iceServers:[
+ {urls:'stun:stun.l.google.com:19302'},
+ {urls:'turn:openrelay.metered.ca:80',username:'openrelayproject',credential:'openrelayproject'},
+ {urls:'turn:openrelay.metered.ca:443',username:'openrelayproject',credential:'openrelayproject'},
+ {urls:'turn:openrelay.metered.ca:443?transport=tcp',username:'openrelayproject',credential:'openrelayproject'}
+]});
 const peerId=code=>'dobeom-cctv-'+code.trim().toLowerCase().replace(/[^a-z0-9-]/g,'');
 let peer=null,stream=null,conns=[],lastAlert=0,prev=null;
 
@@ -121,9 +127,11 @@ $('startCam').onclick=async()=>{
  }catch(e){return status('카메라 권한 실패: '+e.message)}
  $('local').srcObject=stream; wakeLock();
  if(peer)peer.destroy();
- peer=new Peer(peerId(code));
+ peer=new Peer(peerId(code),{config:iceConfig()});
  peer.on('open',()=>status('대기 중… 내 폰에서 같은 코드로 연결해줘'));
- peer.on('call',call=>{call.answer(stream);status('연결됨 — 전송 중')});
+ peer.on('call',call=>{call.answer(stream);status('보기 폰 연결 요청 받음 — 전송 중');
+  const pc=call.peerConnection;
+  if(pc)pc.oniceconnectionstatechange=()=>status('전송 상태: '+pc.iceConnectionState)});
  peer.on('connection',c=>{conns.push(c);c.on('close',()=>conns=conns.filter(x=>x!==c))});
  peer.on('error',e=>status('연결 오류: '+e.type+' (코드가 이미 쓰이는 중일 수 있어)'));
  startMotion();
@@ -160,11 +168,14 @@ $('startView').onclick=async()=>{
  localStorage.setItem('cctv-code',code);
  if('Notification' in window&&Notification.permission==='default')await Notification.requestPermission();
  if(peer)peer.destroy();
- peer=new Peer();
+ peer=new Peer({config:iceConfig()});
  peer.on('open',()=>{
   status('연결 중…');
   const call=peer.call(peerId(code),emptyStream());
-  call.on('stream',s=>{$('remote').srcObject=s;status('연결됨 — 보는 중')});
+  call.on('stream',s=>{$('remote').srcObject=s;$('remote').play().catch(()=>{});status('연결됨 — 보는 중')});
+  const pc=call.peerConnection;
+  if(pc)pc.oniceconnectionstatechange=()=>status('연결 상태: '+pc.iceConnectionState);
+  setTimeout(()=>{if(!$('remote').srcObject)status('아직 영상 없음 — 카메라 폰 화면 켜져 있는지, 같은 코드인지 확인해줘')},15000);
   call.on('error',e=>status('연결 실패: '+e.message));
   const conn=peer.connect(peerId(code));
   conn.on('data',msg=>{
