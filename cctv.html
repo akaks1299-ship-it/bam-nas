@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>공기계 CCTV v6</title>
+<title>공기계 CCTV v7</title>
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js">
 
 // --- 프레임 중계 (WebRTC가 막힐 때) ---
@@ -11,16 +11,26 @@ const FS='https://firestore.googleapis.com/v1/projects/brave-gate-dlhpf/database
 let alertAt=0,lastSeenAlert=0;
 async function uploadFrame(code){
  const v=$('local');if(!v.videoWidth)return;
- const c=document.createElement('canvas');c.width=640;c.height=Math.round(640*v.videoHeight/v.videoWidth);
+ const c=document.createElement('canvas');c.width=480;c.height=Math.round(480*v.videoHeight/v.videoWidth);
  c.getContext('2d').drawImage(v,0,0,c.width,c.height);
- const frame=c.toDataURL('image/jpeg',.6);
+ const frame=c.toDataURL('image/jpeg',.5);
  try{
   const r=await fetch(FS+encodeURIComponent(code),{method:'PATCH',headers:{'Content-Type':'application/json'},
    body:JSON.stringify({fields:{frame:{stringValue:frame},alertAt:{integerValue:String(alertAt)},updatedAt:{integerValue:String(Date.now())}}})});
   if(!r.ok)status('프레임 전송 실패 '+r.status);
  }catch(e){}
 }
-function startFrameUpload(code){uploadFrame(code);setInterval(()=>uploadFrame(code),2000)}
+let viewing=false;
+async function checkViewer(code){
+ try{const r=await fetch(FS+encodeURIComponent(code+'-view'));
+  if(r.ok){const d=await r.json();const upd=parseInt(((d.fields||{}).updatedAt||{}).integerValue||'0');
+   viewing=Date.now()-upd<20000;}
+ }catch(e){}
+}
+function startFrameUpload(code){
+ uploadFrame(code);checkViewer(code);setInterval(()=>checkViewer(code),5000);
+ (async()=>{while(true){await uploadFrame(code);await new Promise(r=>setTimeout(r,viewing?700:5000))}})();
+}
 async function pollFrame(code){
  try{
   const r=await fetch(FS+encodeURIComponent(code));
@@ -38,7 +48,12 @@ async function pollFrame(code){
   if(upd)status('보는 중 — '+Math.max(0,Math.round((Date.now()-upd)/1000))+'초 전 화면');
  }catch(e){}
 }
-function startFramePoll(code){pollFrame(code);setInterval(()=>pollFrame(code),2000)}
+async function heartbeat(code){
+ try{await fetch(FS+encodeURIComponent(code+'-view'),{method:'PATCH',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({fields:{frame:{stringValue:''},alertAt:{integerValue:'0'},updatedAt:{integerValue:String(Date.now())}}})})}catch(e){}
+}
+function startFramePoll(code){pollFrame(code);heartbeat(code);
+ setInterval(()=>pollFrame(code),700);setInterval(()=>heartbeat(code),10000)}
 // --- CCTV 부가 기능 ---
 let facing='environment',torchOn=false;
 async function restartCamera(){
@@ -104,7 +119,7 @@ label{font-size:14px;color:#ccc}
 </style>
 </head>
 <body>
-<h2>📹 공기계 CCTV v6</h2>
+<h2>📹 공기계 CCTV v7</h2>
 <div class="row">
 <button id="camBtn">카메라 폰으로 쓰기</button>
 <button id="viewBtn" class="gray">내 폰에서 보기</button>
@@ -256,16 +271,26 @@ const FS='https://firestore.googleapis.com/v1/projects/brave-gate-dlhpf/database
 let alertAt=0,lastSeenAlert=0;
 async function uploadFrame(code){
  const v=$('local');if(!v.videoWidth)return;
- const c=document.createElement('canvas');c.width=640;c.height=Math.round(640*v.videoHeight/v.videoWidth);
+ const c=document.createElement('canvas');c.width=480;c.height=Math.round(480*v.videoHeight/v.videoWidth);
  c.getContext('2d').drawImage(v,0,0,c.width,c.height);
- const frame=c.toDataURL('image/jpeg',.6);
+ const frame=c.toDataURL('image/jpeg',.5);
  try{
   const r=await fetch(FS+encodeURIComponent(code),{method:'PATCH',headers:{'Content-Type':'application/json'},
    body:JSON.stringify({fields:{frame:{stringValue:frame},alertAt:{integerValue:String(alertAt)},updatedAt:{integerValue:String(Date.now())}}})});
   if(!r.ok)status('프레임 전송 실패 '+r.status);
  }catch(e){}
 }
-function startFrameUpload(code){uploadFrame(code);setInterval(()=>uploadFrame(code),2000)}
+let viewing=false;
+async function checkViewer(code){
+ try{const r=await fetch(FS+encodeURIComponent(code+'-view'));
+  if(r.ok){const d=await r.json();const upd=parseInt(((d.fields||{}).updatedAt||{}).integerValue||'0');
+   viewing=Date.now()-upd<20000;}
+ }catch(e){}
+}
+function startFrameUpload(code){
+ uploadFrame(code);checkViewer(code);setInterval(()=>checkViewer(code),5000);
+ (async()=>{while(true){await uploadFrame(code);await new Promise(r=>setTimeout(r,viewing?700:5000))}})();
+}
 async function pollFrame(code){
  try{
   const r=await fetch(FS+encodeURIComponent(code));
@@ -283,7 +308,12 @@ async function pollFrame(code){
   if(upd)status('보는 중 — '+Math.max(0,Math.round((Date.now()-upd)/1000))+'초 전 화면');
  }catch(e){}
 }
-function startFramePoll(code){pollFrame(code);setInterval(()=>pollFrame(code),2000)}
+async function heartbeat(code){
+ try{await fetch(FS+encodeURIComponent(code+'-view'),{method:'PATCH',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({fields:{frame:{stringValue:''},alertAt:{integerValue:'0'},updatedAt:{integerValue:String(Date.now())}}})})}catch(e){}
+}
+function startFramePoll(code){pollFrame(code);heartbeat(code);
+ setInterval(()=>pollFrame(code),700);setInterval(()=>heartbeat(code),10000)}
 // --- CCTV 부가 기능 ---
 let facing='environment',torchOn=false;
 async function restartCamera(){
