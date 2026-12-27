@@ -380,14 +380,39 @@
     recEmpty.hidden = recList.children.length>0;
   }
 
-  function addRecordingItem(blob, startedAt, durationMs){
+  function blobToWav(blob){
+    return blob.arrayBuffer().then(function(buf){
+      var AC=window.AudioContext||window.webkitAudioContext;
+      var ac=new AC();
+      return ac.decodeAudioData(buf).then(function(audioBuf){
+        var ch=Math.min(2,audioBuf.numberOfChannels), sr=audioBuf.sampleRate, len=audioBuf.length;
+        var bytes=44+len*ch*2, out=new ArrayBuffer(bytes), v=new DataView(out);
+        function wstr(o,t){ for(var i=0;i<t.length;i++) v.setUint8(o+i,t.charCodeAt(i)); }
+        wstr(0,'RIFF'); v.setUint32(4,bytes-8,true); wstr(8,'WAVE'); wstr(12,'fmt ');
+        v.setUint32(16,16,true); v.setUint16(20,1,true); v.setUint16(22,ch,true);
+        v.setUint32(24,sr,true); v.setUint32(28,sr*ch*2,true); v.setUint16(32,ch*2,true); v.setUint16(34,16,true);
+        wstr(36,'data'); v.setUint32(40,len*ch*2,true);
+        var chans=[]; for(var c=0;c<ch;c++) chans.push(audioBuf.getChannelData(c));
+        var off=44;
+        for(var i=0;i<len;i++){ for(var c2=0;c2<ch;c2++){ var sm=Math.max(-1,Math.min(1,chans[c2][i])); v.setInt16(off, sm<0?sm*32768:sm*32767, true); off+=2; } }
+        ac.close();
+        return new Blob([out],{type:'audio/wav'});
+      });
+    });
+  }
+  function addRecordingItem(origBlob, startedAt, durationMs){
+    return blobToWav(origBlob).catch(function(){ return origBlob; }).then(function(blob){
+    return addRecordingItemInner(blob, startedAt, durationMs);
+    });
+  }
+  function addRecordingItemInner(blob, startedAt, durationMs){
     recCount++;
     var d=new Date(startedAt);
     var stamp=d.getFullYear()+'-'+pad2(d.getMonth()+1)+'-'+pad2(d.getDate())+' '+
       pad2(d.getHours())+':'+pad2(d.getMinutes())+':'+pad2(d.getSeconds());
     var fileStamp=d.getFullYear()+pad2(d.getMonth()+1)+pad2(d.getDate())+'_'+
       pad2(d.getHours())+pad2(d.getMinutes())+pad2(d.getSeconds());
-    var filename='노래방녹음_'+fileStamp+'.'+extForMime(blob.type);
+    var filename='노래방녹음_'+fileStamp+'.'+(blob.type.indexOf('wav')>=0?'wav':extForMime(blob.type));
     var url=URL.createObjectURL(blob);
 
     var li=document.createElement('li');
@@ -425,7 +450,24 @@
       li.remove();
       updateRecEmpty();
     });
+    var back=document.createElement('button'); back.type='button'; back.className='rec-del'; back.textContent='⏪10초';
+    back.addEventListener('click',function(){ audio.currentTime=Math.max(0,audio.currentTime-10); });
+    var fwd=document.createElement('button'); fwd.type='button'; fwd.className='rec-del'; fwd.textContent='10초⏩';
+    fwd.addEventListener('click',function(){ audio.currentTime=Math.min(audio.duration||0,audio.currentTime+10); });
+    var speed=document.createElement('select'); speed.className='rec-del';
+    [0.5,0.75,1,1.25,1.5,2].forEach(function(r){ var o=document.createElement('option'); o.value=r; o.textContent=r+'배속'; if(r===1)o.selected=true; speed.appendChild(o); });
+    speed.addEventListener('change',function(){ audio.playbackRate=Number(speed.value); });
+    var rename=document.createElement('button'); rename.type='button'; rename.className='rec-del'; rename.textContent='이름 바꾸기';
+    rename.addEventListener('click',function(){
+      var cur=dl.download.replace(/\.[^.]+$/,'');
+      var next=prompt('녹음 파일 이름',cur);
+      if(next){ var ext=dl.download.split('.').pop(); dl.download=next+'.'+ext; name.textContent=next; }
+    });
     actions.appendChild(audio);
+    actions.appendChild(back);
+    actions.appendChild(fwd);
+    actions.appendChild(speed);
+    actions.appendChild(rename);
     actions.appendChild(dl);
     actions.appendChild(del);
 
