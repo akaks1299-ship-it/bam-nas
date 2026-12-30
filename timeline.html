@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
-<title>내 타임라인 v5.12.30.13</title>
+<title>내 타임라인 v6.12.30.13</title>
 <script>try{if(localStorage.getItem('tv_theme_v1')==='dark')document.documentElement.dataset.theme='dark';}catch(e){}</script>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
 <style>
@@ -790,6 +790,24 @@ html[data-theme="dark"] .nas-item-input:focus{background:var(--card); border-col
 .empty-nas .nas-status{font-size:10px}
 .empty-nas .nas-btn{height:32px; font-size:11px}
 .empty-nas .nas-helper{font-size:9px}
+/* ═════════ v6: Firestore 실시간 동기화 ═════════ */
+.cloud-card{display:flex; flex-direction:column; gap:7px; background:var(--soft); border:1px solid var(--line); border-radius:12px; padding:10px 11px}
+.cloud-line{display:flex; align-items:center; gap:7px; font-size:12px; font-weight:800; color:var(--ink)}
+.cloud-dot{width:8px; height:8px; border-radius:50%; background:var(--faint); flex:0 0 auto}
+.cloud-dot.synced{background:var(--green); box-shadow:0 0 0 3px rgba(16,185,129,.16)}
+.cloud-dot.syncing{background:var(--amber); animation:cloudPulse 1.1s ease-in-out infinite}
+.cloud-dot.err{background:var(--red); box-shadow:0 0 0 3px rgba(239,68,68,.16)}
+.cloud-dot.offline{background:var(--muted)}
+.cloud-dot.off{background:var(--faint)}
+@keyframes cloudPulse{0%,100%{opacity:1}50%{opacity:.35}}
+.cloud-sub{font-size:10.5px; color:var(--muted); line-height:1.45; word-break:break-word}
+.cloud-sub.err{color:#b91c1c; font-weight:700}
+html[data-theme="dark"] .cloud-sub.err{color:#fca5a5}
+.cloud-actions{display:flex; gap:6px; align-items:center}
+.cloud-actions .nas-btn{height:32px; font-size:11px}
+.cloud-mini{display:flex; align-items:center; gap:5px; font-size:10.5px; font-weight:700; color:var(--muted); background:var(--soft); border:1px solid var(--line); border-radius:9px; padding:5px 9px; margin-bottom:7px}
+.cloud-mini.on{color:#047857; background:#ecfdf5; border-color:#a7f3d0}
+html[data-theme="dark"] .cloud-mini.on{color:#6ee7b7; background:#0d2b23; border-color:#1d5c4a}
 </style>
 </head>
 <body class="no-data">
@@ -799,7 +817,7 @@ html[data-theme="dark"] .nas-item-input:focus{background:var(--card); border-col
     <div class="brand-row">
       <div class="logo emoji">🗺️</div>
       <h1>내 타임라인</h1>
-      <span class="ver" id="verBadge">v5.12.30.13</span>
+      <span class="ver" id="verBadge">v6.12.30.13</span>
       <div class="brand-spacer"></div>
       <div class="top-btns">
         <button class="btn" id="btnStats" type="button"><span class="emoji">📊</span> 통계</button>
@@ -809,8 +827,8 @@ html[data-theme="dark"] .nas-item-input:focus{background:var(--card); border-col
       </div>
     </div>
     <div class="badge-row">
-      <span class="pill priv"><span class="emoji">🔒</span> 브라우저 내부 전용 · 서버 전송 없음</span>
-      <span class="pill acct"><span class="emoji">👤</span> 개인용 · 로컬 전용</span>
+      <span class="pill priv" id="pillPriv"><span class="emoji">🔒</span> 브라우저 내부 전용 · 서버 전송 없음</span>
+      <span class="pill acct" id="pillAcct"><span class="emoji">👤</span> 개인용 · 로컬 전용</span>
     </div>
     <div class="search-wrap">
       <span class="search-ico emoji">🔍</span>
@@ -961,7 +979,7 @@ html[data-theme="dark"] .nas-item-input:focus{background:var(--card); border-col
         <label for="placeMemoInput">메모 <span style="font-weight:500;color:#94a3b8">(선택)</span></label>
         <input id="placeMemoInput" type="text" maxlength="120" placeholder="짧은 메모">
       </div>
-      <p class="hint">같은 장소(placeId)에 다시 방문하면 어느 날짜든 이 이름이 자동으로 표시됩니다. 이름은 이 브라우저에만 저장돼요.<br><span class="emoji">✨</span> 이름 추천 버튼을 누를 때만 해당 좌표 1개를 OpenStreetMap에 조회해 후보 이름을 가져옵니다.</p>
+      <p class="hint">같은 장소(placeId)에 다시 방문하면 어느 날짜든 이 이름이 자동으로 표시됩니다. 이름은 이 브라우저에 저장되고, 밤 NAS로 로그인하면 DeX·폰·PC에 실시간으로 함께 저장돼요.<br><span class="emoji">✨</span> 이름 추천 버튼을 누를 때만 해당 좌표 1개를 OpenStreetMap에 조회해 후보 이름을 가져옵니다.</p>
       <div class="modal-actions">
         <button class="btn ghost danger" id="placeReset" type="button" hidden>이름 삭제</button>
         <button class="btn ghost" id="placeCancel" type="button">취소</button>
@@ -979,6 +997,7 @@ html[data-theme="dark"] .nas-item-input:focus{background:var(--card); border-col
       <button class="close" type="button" id="placesClose" aria-label="닫기">✕</button>
     </div>
     <div class="modal-body">
+      <div class="cloud-mini" id="pmCloudNote"><span class="emoji">☁️</span> 로그인하면 DeX·폰 자동 연동</div>
       <div class="pm-merge-bar">
         <div class="pm-merge-chips" id="pmRadiusChips" role="group" aria-label="가까운 장소 합치기 거리">
           <button type="button" class="pm-radius-chip" data-merge-radius="0" title="합치지 않고 원본 위치 그대로 보기">원본</button>
@@ -995,7 +1014,7 @@ html[data-theme="dark"] .nas-item-input:focus{background:var(--card); border-col
       <div class="pm-focus" id="pmFocus" hidden></div>
       <div class="pm-list" id="pmList"></div>
       <button class="pm-more" id="pmMore" type="button" hidden></button>
-      <p class="hint" style="margin-top:8px">이름과 아이콘을 저장하면 모든 날짜의 같은 장소(타임라인 카드·지도·검색·통계 TOP 8)에 바로 반영돼요. 이 브라우저(localStorage)에만 저장됩니다.<br><span class="emoji">🔗</span> GPS 오차로 좁게 갈린 장소는 반경(원본/30/50/100m) 안에서 하나로 합쳐 보여주고, 합친 장소에 이름·아이콘을 저장하면 원래 위치 전부에 함께 저장돼요. 원본을 고르면 언제든 다시 나눠 볼 수 있어요.<br><span class="emoji">🗺️</span> 위치를 누르면 작은 지도 · 카카오맵/구글맵 · 최근 방문일 보기가 열려요.<br><span class="emoji">✨</span> 이름 추천을 누를 때만 그 좌표 1개를 OpenStreetMap(Nominatim)에 조회해 후보 이름을 가져오고, 결과는 이 브라우저에 캐시돼요.</p>
+      <p class="hint" style="margin-top:8px">이름과 아이콘을 저장하면 모든 날짜의 같은 장소(타임라인 카드·지도·검색·통계 TOP 8)에 바로 반영돼요. 이 브라우저에 바로 저장되고, 로그인하면 다른 기기와 실시간으로 함께 맞춰져요.<br><span class="emoji">🔗</span> GPS 오차로 좁게 갈린 장소는 반경(원본/30/50/100m) 안에서 하나로 합쳐 보여주고, 합친 장소에 이름·아이콘을 저장하면 원래 위치 전부에 함께 저장돼요. 원본을 고르면 언제든 다시 나눠 볼 수 있어요.<br><span class="emoji">🗺️</span> 위치를 누르면 작은 지도 · 카카오맵/구글맵 · 최근 방문일 보기가 열려요.<br><span class="emoji">✨</span> 이름 추천을 누를 때만 그 좌표 1개를 OpenStreetMap(Nominatim)에 조회해 후보 이름을 가져오고, 결과는 이 브라우저에 캐시돼요.</p>
     </div>
   </div>
 </div>
@@ -1058,6 +1077,15 @@ html[data-theme="dark"] .nas-item-input:focus{background:var(--card); border-col
         <div id="nasPanelDrawer"></div>
         <p class="hint">밤 NAS와 같은 Google 계정으로 로그인하면 OneDrive의 <b>Bam-NAS/Timeline/Timeline.json</b>을 이 브라우저로 직접 받아옵니다. 새 버전이 올라오면 열 때 자동으로 확인해 알려줘요. 받은 내용은 이 기기 IndexedDB에만 저장되고, 장소 이름·메모·설정은 그대로 유지됩니다. 처음 받을 때는 약 60MB라 Wi-Fi를 권장해요.</p>
       </div>
+      <div class="dsec" id="cloudSection">
+        <h3 class="nas-h"><span class="emoji">☁️</span> 밤 NAS · 실시간 동기화</h3>
+        <div class="cloud-card">
+          <div class="cloud-line"><span class="cloud-dot off" id="cloudDot"></span><span id="cloudTitle">로그인하면 자동 동기화</span></div>
+          <div class="cloud-sub" id="cloudSub">로그인하면 장소 이름·메모·칼로리가 DeX·폰·PC에 실시간 동기화돼요.</div>
+          <div class="cloud-actions"><button class="nas-btn ghost" type="button" id="btnCloudSync"><span class="emoji">🔄</span> 지금 동기화</button></div>
+        </div>
+        <p class="hint">장소 이름·아이콘·메모, 하루 섭취 kcal·메모, 보폭·체중·병합 반경·여행 기준·테마만 밤 NAS 전용 클라우드(Firestore)에 저장해 DeX·폰·PC가 실시간으로 맞춰요. 위치 타임라인 원본(Timeline.json)은 올라가지 않아요. 로그인은 위 밤 NAS Google 로그인과 같아요.</p>
+      </div>
       <div class="dsec">
         <h3>걸음 · 칼로리 계산</h3>
         <div class="drow"><label for="setStride">보폭</label><input id="setStride" type="number" min="0.3" max="1.2" step="0.01"><span class="dunit">m</span></div>
@@ -1079,7 +1107,7 @@ html[data-theme="dark"] .nas-item-input:focus{background:var(--card); border-col
       </div>
       <div class="dsec">
         <h3>정보</h3>
-        <p class="hint">버전 <b>v5.12.30.13</b> · 개인용 · 로컬 전용 앱<br>Leaflet 1.9.4 · 지도 타일 &copy; OpenStreetMap contributors · 다크 지도 &copy; Esri<br><span class="emoji">✨</span> 이름 추천은 버튼을 누를 때만 해당 좌표 1개를 OpenStreetMap(Nominatim)에 조회해요.</p>
+        <p class="hint">버전 <b>v6.12.30.13</b> · 개인용 · DeX·폰·PC 실시간 동기화 앱<br>Leaflet 1.9.4 · 지도 타일 &copy; OpenStreetMap contributors · 다크 지도 &copy; Esri<br><span class="emoji">✨</span> 이름 추천은 버튼을 누를 때만 해당 좌표 1개를 OpenStreetMap(Nominatim)에 조회해요.</p>
       </div>
     </div>
   </div>
@@ -1100,12 +1128,13 @@ html[data-theme="dark"] .nas-item-input:focus{background:var(--card); border-col
 (function(){
 'use strict';
 /* ════════════════════════════════════════════════════════════
-   내 타임라인 v5.12.30.13 — 로컬 전용 + 밤 NAS 자동 연동 + 가까운 장소 자동 병합
-   · 모든 타임라인 데이터는 브라우저 IndexedDB에만 저장
+   내 타임라인 v6.12.30.13 — 로컬 저장 + 밤 NAS 자동 연동 + Firestore 실시간 동기화 + 가까운 장소 자동 병합
+   · 위치 타임라인 데이터는 브라우저 IndexedDB에만 저장
+   · 장소 이름·메모·하루 섭취/메모·설정만 밤 NAS 전용 계정 Firestore(workspaces/bam_personal_chadobeom/timelineNotes/main)에 동기화
    · index.html 안에는 어떤 좌표·주소·Timeline 데이터도 넣지 않음
    · ✨ 이름 추천을 누를 때만 해당 좌표 1개를 OpenStreetMap(Nominatim)에 조회
    ════════════════════════════════════════════════════════════ */
-const VERSION = 'v5.12.30.13';
+const VERSION = 'v6.12.30.13';
 const LS_SETTINGS = 'tv_settings_v1';
 const LS_PLACES   = 'tv_places_v1';
 const LS_DAYS     = 'tv_days_v1';
@@ -1124,6 +1153,10 @@ const NAS_CONFIG_URL = './firebase-applet-config.json';
 const NAS_SDK_URL = 'https://www.gstatic.com/firebasejs/13.5.1/';
 const NAS_REDIRECT_FLAG = 'tv_nas_redirect_pending';
 const NAS_PENDING_SYNC = 'tv_nas_pending_sync';
+const CLOUD_WS = 'bam_personal_chadobeom';
+const CLOUD_NOTES_COLL = 'timelineNotes';
+const CLOUD_DOC_ID = 'main';
+const LS_CLOUD_SETTINGS = 'tv_cloud_settings_v1';
 const DB_NAME = 'nae-timeline-db';
 const DB_VER = 1;
 const DEFAULT_SETTINGS = { stride: 0.73, weight: 70 };
@@ -1234,6 +1267,12 @@ const state = {
     itemId: '', meta: null, checking: false, busy: false, busyLogin: false,
     checked: false, updateAvailable: false, error: '', progressText: '',
     pendingSync: false, dismissedETag: '', remoteETag: '', lastNotifiedEmailErr: false
+  },
+  cloud: {
+    ready: false, db: null, docRef: null, fsMod: null, user: null,
+    status: 'signedout', error: '', lastSyncAt: 0, unsub: null, initialDone: false,
+    dirtyPlaces: new Set(), dirtyDays: new Set(), dirtySettings: false,
+    pushing: false, pushQueued: false, busyManual: false
   }
 };
 
@@ -1460,6 +1499,7 @@ function setTheme(t, opts){
   state.theme = (t === 'dark') ? 'dark' : 'light';
   document.documentElement.dataset.theme = state.theme;
   if (!opts.silent){ try { localStorage.setItem(LS_THEME, state.theme); } catch(e){} }
+  if (!opts.silent && !opts.fromSync) cloudStampSettings();
   themeButtonUi();
   updateTileLayer();
   if (map) setTimeout(() => { if (map) map.invalidateSize(); }, 60);
@@ -1942,9 +1982,12 @@ function setNote(date, patch){
   const cur = getNote(date);
   const next = Object.assign(cur, patch);
   const empty = !next.intake && !next.memo;
-  if (empty) delete state.dayNotes[date];
-  else state.dayNotes[date] = { intake: next.intake || 0, memo: next.memo || '' };
+  const ts = Date.now();
+  // v6: 빈 값은 삭제 표시(deleted)를 남겨 다른 기기에서도 삭제가 그대로 동기화되게 함
+  if (empty) state.dayNotes[date] = { intake: 0, memo: '', deleted: true, updatedAt: ts };
+  else state.dayNotes[date] = { intake: next.intake || 0, memo: next.memo || '', updatedAt: ts };
   saveLS(LS_DAYS, state.dayNotes);
+  cloudMarkDay(date);
 }
 
 function renderDay(){
@@ -2299,6 +2342,7 @@ function setMergeRadius(r){
   state.mergeRadius = r;
   state.groupCache = null;
   saveMergeRadius(r);
+  cloudStampSettings();
   invalidateSearch();
   state.pmLimit = 30;
   if (!$('placesModal').hidden) renderPlacesModal();
@@ -2468,9 +2512,12 @@ function savePlaceModal(){
   const memo = $('placeMemoInput').value.trim();
   const icon = state.placeModalIcon || '';
   const keys = placeCustomKeys(ctx.key); // v5: 합쳐진 그룹이면 모든 memberIds에 함께 저장
+  const ts = Date.now();
   for (const k of keys){
-    if (!name && !memo && !icon) delete state.places[k];
-    else state.places[k] = { name, memo, icon };
+    // v6: 삭제는 tombstone(deleted:true + updatedAt)으로 남겨 다른 기기에서도 삭제로 반영
+    if (!name && !memo && !icon) state.places[k] = { name: '', memo: '', icon: '', deleted: true, updatedAt: ts };
+    else state.places[k] = { name, memo, icon, updatedAt: ts };
+    cloudMarkPlace(k);
   }
   saveLS(LS_PLACES, state.places);
   closePlaceModal();
@@ -2881,13 +2928,15 @@ function savePmRow(row){
   const g0 = groupOfKey(key);
   const keys = (g0 && g0.merged) ? g0.memberIds.slice() : [key]; // v5: 합쳐진 그룹은 모든 memberIds에 함께 저장
   let savedMemo = '';
+  const ts = Date.now();
   for (const k of keys){
     const prev = state.places[k] || {};
     const memo = prev.memo || '';
     if (k === key) savedMemo = memo;
-    const next = { name: name, memo: memo, icon: icon };
-    if (!next.name && !next.memo && !next.icon) delete state.places[k];
-    else state.places[k] = next;
+    // v6: 삭제는 tombstone(deleted:true + updatedAt)으로 남겨 다른 기기에서도 삭제로 반영
+    if (!name && !memo && !icon) state.places[k] = { name: '', memo: '', icon: '', deleted: true, updatedAt: ts };
+    else state.places[k] = { name: name, memo: memo, icon: icon, updatedAt: ts };
+    cloudMarkPlace(k);
   }
   saveLS(LS_PLACES, state.places);
   state.statsCache = null; state.calCache = null; invalidateSearch();
@@ -3046,6 +3095,7 @@ function setTripMode(mode){
   if (!TRIP_MODES.some(m => m.key === mode)) return;
   state.tripMode = mode;
   saveTripMode();
+  cloudStampSettings();
   state.calCache = null;
   renderTripsModal();
   if (!$('calModal').hidden) renderCalendar();
@@ -3175,10 +3225,19 @@ function closeCalendar(){ toggleCalPicker(false); $('calModal').hidden = true; }
 
 /* ───────── backup / restore (v2) ───────── */
 function exportBackup(){
+  const places = {}, dayNotes = {};
+  Object.keys(state.places).forEach((k) => {
+    const e = state.places[k];
+    if (e && !e.deleted && (e.name || e.memo || e.icon)) places[k] = { name: e.name || '', memo: e.memo || '', icon: e.icon || '', updatedAt: cloudNum(e.updatedAt) };
+  });
+  Object.keys(state.dayNotes).forEach((k) => {
+    const e = state.dayNotes[k];
+    if (e && !e.deleted && (e.intake || e.memo)) dayNotes[k] = { intake: +e.intake || 0, memo: e.memo || '', updatedAt: cloudNum(e.updatedAt) };
+  });
   const data = {
     app: 'nae-timeline', schema: 1, exportedAt: new Date().toISOString(),
-    places: state.places,
-    dayNotes: state.dayNotes,
+    places: places,
+    dayNotes: dayNotes,
     settings: { stride: state.settings.stride, weight: state.settings.weight },
     theme: state.theme,
     mergeRadius: state.mergeRadius
@@ -3189,7 +3248,7 @@ function exportBackup(){
   a.href = url; a.download = 'timeline-notes-backup-' + todayKST() + '.json';
   document.body.appendChild(a); a.click();
   setTimeout(() => { try { URL.revokeObjectURL(url); } catch(e){} a.remove(); }, 600);
-  showToast('백업 파일을 저장했어요 · 장소 ' + Object.keys(state.places).length + '곳 · 메모 ' + Object.keys(state.dayNotes).length + '일');
+  showToast('백업 파일을 저장했어요 · 장소 ' + Object.keys(places).length + '곳 · 메모 ' + Object.keys(dayNotes).length + '일');
 }
 async function importBackupFile(file){
   if (!file) return;
@@ -3198,6 +3257,7 @@ async function importBackupFile(file){
     const data = JSON.parse(text);
     if (!data || typeof data !== 'object' || (!data.places && !data.dayNotes && !data.settings && !data.theme)) throw new Error('백업 파일 형식이 아니에요');
     let pc = 0, dc = 0;
+    const ts = Date.now();
     if (data.places && typeof data.places === 'object'){
       for (const [k, v] of Object.entries(data.places)){
         if (!k || !v || typeof v !== 'object') continue;
@@ -3205,7 +3265,7 @@ async function importBackupFile(file){
         if (typeof v.name === 'string' && v.name.trim()) entry.name = v.name.trim().slice(0, 40);
         if (typeof v.memo === 'string' && v.memo.trim()) entry.memo = v.memo.trim().slice(0, 120);
         if (typeof v.icon === 'string' && v.icon.trim()) entry.icon = v.icon.trim().slice(0, 8);
-        if (entry.name || entry.memo || entry.icon){ state.places[k] = entry; pc++; }
+        if (entry.name || entry.memo || entry.icon){ state.places[k] = { name: entry.name || '', memo: entry.memo || '', icon: entry.icon || '', updatedAt: ts }; cloudMarkPlace(k); pc++; }
       }
       saveLS(LS_PLACES, state.places);
     }
@@ -3214,7 +3274,7 @@ async function importBackupFile(file){
         if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !v || typeof v !== 'object') continue;
         const intake = isFinite(v.intake) ? Math.max(0, Math.round(+v.intake)) : 0;
         const memo = typeof v.memo === 'string' ? v.memo.slice(0, 120) : '';
-        if (intake || memo){ state.dayNotes[date] = { intake: intake, memo: memo }; dc++; }
+        if (intake || memo){ state.dayNotes[date] = { intake: intake, memo: memo, updatedAt: ts }; cloudMarkDay(date); dc++; }
       }
       saveLS(LS_DAYS, state.dayNotes);
     }
@@ -3224,15 +3284,18 @@ async function importBackupFile(file){
       if (isFinite(data.settings.weight) && data.settings.weight >= 30 && data.settings.weight <= 200) s.weight = Math.round(+data.settings.weight);
       state.settings = s; saveLS(LS_SETTINGS, state.settings);
       $('setStride').value = state.settings.stride; $('setWeight').value = state.settings.weight;
+      cloudStampSettings();
     }
     if (data.theme === 'dark' || data.theme === 'light') setTheme(data.theme);
     if (data.mergeRadius !== undefined && MERGE_RADII.indexOf(+data.mergeRadius) >= 0 && +data.mergeRadius !== state.mergeRadius){
       state.mergeRadius = +data.mergeRadius; state.groupCache = null; saveMergeRadius(state.mergeRadius);
+      cloudStampSettings();
     }
     state.statsCache = null; state.calCache = null; invalidateSearch();
     if (state.date) renderDay();
     if (!$('statsModal').hidden) renderStats();
     refreshDrawerInfo();
+    cloudSchedulePush(200);
     showToast('복원 완료 · 장소 ' + pc + '곳 · 메모 ' + dc + '일');
   } catch(err){
     showToast('백업 불러오기 실패: ' + (err && err.message ? err.message : '파일을 읽을 수 없어요'));
@@ -3702,6 +3765,7 @@ async function initNas(){
     const cfg = await cfgRes.json();
     const appMod = await import(NAS_SDK_URL + 'firebase-app.js');
     const authMod = await import(NAS_SDK_URL + 'firebase-auth.js');
+    const fsMod = await import(NAS_SDK_URL + 'firebase-firestore.js');
     let app;
     try { app = (appMod.getApps && appMod.getApps().find(a => a.name === NAS_APP_NAME)) || appMod.initializeApp(cfg, NAS_APP_NAME); }
     catch(e){ app = appMod.initializeApp(cfg, NAS_APP_NAME); }
@@ -3709,7 +3773,17 @@ async function initNas(){
     const provider = new authMod.GoogleAuthProvider();
     provider.setCustomParameters({ prompt: 'select_account' });
     n.fb = { app: app, auth: auth, authMod: authMod, provider: provider };
+    // v6: 밤 NAS와 같은 앱(bam-personal)·같은 Firestore DB(firebase-applet-config.json의 firestoreDatabaseId)로 실시간 동기화
+    let dbFs = null;
+    try { dbFs = cfg.firestoreDatabaseId ? fsMod.getFirestore(app, cfg.firestoreDatabaseId) : fsMod.getFirestore(app); }
+    catch(e){ console.warn('Firestore init failed:', e); }
+    const cloud = state.cloud;
+    cloud.fsMod = fsMod; cloud.db = dbFs;
+    cloud.docRef = dbFs ? fsMod.doc(dbFs, 'workspaces', CLOUD_WS, CLOUD_NOTES_COLL, CLOUD_DOC_ID) : null;
+    cloud.ready = !!(dbFs && cloud.docRef);
+    n.fb.fsMod = fsMod; n.fb.db = dbFs;
     n.ready = true; n.loading = false;
+    renderCloudUi();
     let redirectPending = false;
     try {
       redirectPending = localStorage.getItem(NAS_REDIRECT_FLAG) === '1';
@@ -3727,6 +3801,7 @@ async function initNas(){
       n.updateAvailable = false;
       n.error = '';
       showNasBanner(false);
+      cloudOnAuth(user || null);
       if (user){
         let pend = false;
         try {
@@ -3749,7 +3824,378 @@ async function initNas(){
     n.loadError = err && err.message ? err.message : String(err);
     console.warn('밤 NAS init failed:', err);
     renderNasUi();
+    renderCloudUi();
   }
+}
+
+/* ───────── v6: Firestore 실시간 동기화 (DeX ↔ 폰 ↔ PC) ───────── */
+let cloudPushTimer = null;
+
+function cloudNum(v){ return (typeof v === 'number' && isFinite(v)) ? v : 0; }
+function cloudEntryPlace(v){
+  if (!v || typeof v !== 'object') return null;
+  const out = {
+    name: typeof v.name === 'string' ? v.name : '',
+    memo: typeof v.memo === 'string' ? v.memo : '',
+    icon: typeof v.icon === 'string' ? v.icon : '',
+    updatedAt: cloudNum(v.updatedAt)
+  };
+  if (v.deleted) out.deleted = true;
+  return out;
+}
+function cloudEntryDay(v){
+  if (!v || typeof v !== 'object') return null;
+  const out = {
+    intake: isFinite(+v.intake) ? Math.max(0, Math.round(+v.intake)) : 0,
+    memo: typeof v.memo === 'string' ? v.memo : '',
+    updatedAt: cloudNum(v.updatedAt)
+  };
+  if (v.deleted) out.deleted = true;
+  return out;
+}
+function cloudForStorePlace(e){
+  if (!e) return null;
+  if (e.deleted) return { name: '', memo: '', icon: '', deleted: true, updatedAt: cloudNum(e.updatedAt) };
+  return { name: e.name || '', memo: e.memo || '', icon: e.icon || '', updatedAt: cloudNum(e.updatedAt) };
+}
+function cloudForStoreDay(e){
+  if (!e) return null;
+  if (e.deleted) return { intake: 0, memo: '', deleted: true, updatedAt: cloudNum(e.updatedAt) };
+  return { intake: e.intake || 0, memo: e.memo || '', updatedAt: cloudNum(e.updatedAt) };
+}
+function cloudPlaceKey(e){ return e ? ((e.deleted ? 'D' : '') + '|' + (e.name || '') + '|' + (e.memo || '') + '|' + (e.icon || '')) : ''; }
+function cloudDayKey(e){ return e ? ((e.deleted ? 'D' : '') + '|' + (e.intake || 0) + '|' + (e.memo || '')) : ''; }
+function cloudDeviceKind(){ try { return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ? 'mobile' : 'desktop'; } catch(e){ return 'desktop'; } }
+function cloudFmtTime(ts){
+  const d = new Date(ts || 0); if (!ts || isNaN(d.getTime())) return '--:--:--';
+  const p = (n) => String(n).padStart(2, '0');
+  return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+}
+function cloudSettingsTs(){
+  try {
+    const v = JSON.parse(localStorage.getItem(LS_CLOUD_SETTINGS) || 'null');
+    return v && typeof v.updatedAt === 'number' && isFinite(v.updatedAt) ? v.updatedAt : 0;
+  } catch(e){ return 0; }
+}
+function saveCloudSettingsTs(ts){
+  try {
+    localStorage.setItem(LS_CLOUD_SETTINGS, JSON.stringify({
+      updatedAt: ts, stride: state.settings.stride, weight: state.settings.weight,
+      mergeRadius: state.mergeRadius, tripMode: state.tripMode, theme: state.theme
+    }));
+  } catch(e){}
+}
+function cloudStampSettings(){
+  saveCloudSettingsTs(Date.now());
+  state.cloud.dirtySettings = true;
+  cloudSchedulePush();
+}
+function cloudMarkPlace(k){ if (!k) return; state.cloud.dirtyPlaces.add(k); cloudSchedulePush(); }
+function cloudMarkDay(k){ if (!k) return; state.cloud.dirtyDays.add(k); cloudSchedulePush(); }
+function cloudHasDirty(){
+  const c = state.cloud;
+  return !!(c.dirtyPlaces.size || c.dirtyDays.size || c.dirtySettings);
+}
+function cloudSchedulePush(delay){
+  const c = state.cloud;
+  clearTimeout(cloudPushTimer);
+  if (!c.ready || !c.user || !c.db || !c.docRef) return;
+  if (!cloudHasDirty()) return;
+  cloudPushTimer = setTimeout(() => { cloudPushTimer = null; cloudFlush(); }, delay == null ? 400 : delay);
+}
+async function cloudFlush(){
+  const c = state.cloud;
+  if (!c.ready || !c.user || !c.db || !c.docRef) return;
+  if (c.pushing){ c.pushQueued = true; return; }
+  if (!cloudHasDirty()) return;
+  const places = {}, days = {};
+  const keysP = Array.from(c.dirtyPlaces), keysD = Array.from(c.dirtyDays);
+  for (const k of keysP){ const e = cloudEntryPlace(state.places[k]); if (e) places[k] = e; }
+  for (const k of keysD){ const e = cloudEntryDay(state.dayNotes[k]); if (e) days[k] = e; }
+  c.dirtyPlaces.clear(); c.dirtyDays.clear();
+  const hadSettings = c.dirtySettings;
+  const payload = { updatedAt: Date.now(), updatedBy: cloudDeviceKind() };
+  if (Object.keys(places).length) payload.places = places;
+  if (Object.keys(days).length) payload.days = days;
+  if (hadSettings){
+    payload.settings = {
+      stride: state.settings.stride, weight: state.settings.weight,
+      mergeRadius: state.mergeRadius, tripMode: state.tripMode, theme: state.theme,
+      updatedAt: cloudSettingsTs() || Date.now()
+    };
+    c.dirtySettings = false;
+  }
+  if (!payload.places && !payload.days && !payload.settings){ c.dirtySettings = hadSettings; return; }
+  c.pushing = true; c.status = 'syncing'; c.error = ''; renderCloudUi();
+  try {
+    await c.fsMod.setDoc(c.docRef, payload, { merge: true });
+    c.lastSyncAt = Date.now();
+    c.status = 'synced';
+  } catch(err){
+    keysP.forEach(k => c.dirtyPlaces.add(k));
+    keysD.forEach(k => c.dirtyDays.add(k));
+    if (hadSettings) c.dirtySettings = true;
+    c.pushing = false; c.pushQueued = false;
+    cloudHandleError(err, 'write');
+    return;
+  }
+  c.pushing = false;
+  renderCloudUi();
+  if (c.pushQueued || cloudHasDirty()){
+    c.pushQueued = false;
+    cloudSchedulePush(0);
+  }
+}
+function cloudHandleError(err, phase){
+  const c = state.cloud;
+  const code = (err && (err.code || err.name)) || '';
+  const msg = (err && err.message) || '';
+  if (code === 'permission-denied' || /permission/i.test(code) || /permission/i.test(msg)){
+    c.status = 'error';
+    c.error = '클라우드 동기화 권한이 없는 계정이에요. 밤 NAS 허용 계정으로 로그인해 주세요.';
+    if (c.unsub){ try { c.unsub(); } catch(e){} c.unsub = null; }
+  } else if (code === 'unavailable' || code === 'failed-precondition' || (typeof navigator !== 'undefined' && navigator.onLine === false)){
+    c.status = 'offline';
+    c.error = '오프라인 상태예요. 연결되면 자동으로 다시 동기화할게요.';
+  } else {
+    c.status = 'error';
+    c.error = '동기화 중 문제가 생겼어요' + (code ? ' (' + code + ')' : '') + '. 잠시 후 다시 시도해 주세요.';
+  }
+  renderCloudUi();
+}
+function cloudSettingsDiffer(r, l){
+  return +r.stride !== +l.stride || +r.weight !== +l.weight || +r.mergeRadius !== +l.mergeRadius ||
+    String(r.tripMode) !== String(l.tripMode) || String(r.theme) !== String(l.theme);
+}
+function applyRemoteSettings(s){
+  const next = Object.assign({}, state.settings);
+  if (isFinite(+s.stride) && +s.stride >= 0.3 && +s.stride <= 1.2) next.stride = Math.round(+s.stride * 100) / 100;
+  if (isFinite(+s.weight) && +s.weight >= 30 && +s.weight <= 200) next.weight = Math.round(+s.weight);
+  state.settings = next;
+  saveLS(LS_SETTINGS, state.settings);
+  if (isFinite(+s.mergeRadius) && MERGE_RADII.indexOf(+s.mergeRadius) >= 0 && +s.mergeRadius !== state.mergeRadius){
+    state.mergeRadius = +s.mergeRadius; state.groupCache = null; saveMergeRadius(state.mergeRadius);
+  }
+  if (typeof s.tripMode === 'string' && TRIP_MODES.some(m => m.key === s.tripMode) && s.tripMode !== state.tripMode){
+    state.tripMode = s.tripMode; saveTripMode();
+  }
+  if ((s.theme === 'dark' || s.theme === 'light') && s.theme !== state.theme){
+    setTheme(s.theme, { fromSync: true });
+  }
+  saveCloudSettingsTs(cloudNum(s.updatedAt));
+  state.statsCache = null; state.calCache = null; state.pmLimit = 30;
+  invalidateSearch();
+  if (!$('settingsDrawer').hidden){
+    $('setStride').value = state.settings.stride;
+    $('setWeight').value = state.settings.weight;
+  }
+  if (state.date) renderDay();
+  if (!$('placesModal').hidden) renderPlacesModal();
+  if (!$('statsModal').hidden) renderStats();
+  if (!$('calModal').hidden) renderCalendar();
+  if (!$('tripsModal').hidden) renderTripsModal();
+}
+function cloudMergeRemote(data, opts){
+  opts = opts || {};
+  const c = state.cloud;
+  data = (data && typeof data === 'object') ? data : {};
+  const changes = { places: false, days: false, settings: false };
+  let lsPlaces = false, lsDays = false, pushNeeded = false;
+
+  // ── 장소 이름·아이콘·메모 ──
+  const rPlaces = (data.places && typeof data.places === 'object') ? data.places : {};
+  new Set(Object.keys(state.places).concat(Object.keys(rPlaces))).forEach((k) => {
+    const l = cloudEntryPlace(state.places[k]);
+    const r = cloudEntryPlace(rPlaces[k]);
+    if (!r){
+      if (l){
+        // 로컬에만 있는 항목은 지우지 않고 그대로 올림 (기존 v5 항목은 timestamp를 채워 올림)
+        if (!l.updatedAt){ l.updatedAt = Date.now(); state.places[k] = cloudForStorePlace(l); lsPlaces = true; }
+        c.dirtyPlaces.add(k); pushNeeded = true;
+      }
+      return;
+    }
+    if (!l){
+      const next = cloudForStorePlace(r);
+      state.places[k] = next; lsPlaces = true;
+      if (!next.deleted) changes.places = true;
+      return;
+    }
+    const lt = l.updatedAt || 0, rt = r.updatedAt || 0;
+    if (rt > lt){
+      const next = cloudForStorePlace(r);
+      if (cloudPlaceKey(l) !== cloudPlaceKey(next)) changes.places = true;
+      state.places[k] = next; lsPlaces = true;
+    } else if (lt > rt){
+      c.dirtyPlaces.add(k); pushNeeded = true;
+    } else if (cloudPlaceKey(l) !== cloudPlaceKey(r)){
+      if (rt > 0){
+        const next = cloudForStorePlace(r);
+        if (cloudPlaceKey(l) !== cloudPlaceKey(next)) changes.places = true;
+        state.places[k] = next; lsPlaces = true;
+      } else {
+        state.places[k] = cloudForStorePlace(Object.assign({}, l, { updatedAt: Date.now() }));
+        lsPlaces = true; c.dirtyPlaces.add(k); pushNeeded = true;
+      }
+    }
+  });
+
+  // ── 하루 섭취 kcal·메모 ──
+  const rDays = (data.days && typeof data.days === 'object') ? data.days : {};
+  new Set(Object.keys(state.dayNotes).concat(Object.keys(rDays))).forEach((k) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(k)) return;
+    const l = cloudEntryDay(state.dayNotes[k]);
+    const r = cloudEntryDay(rDays[k]);
+    if (!r){
+      if (l){
+        if (!l.updatedAt){ l.updatedAt = Date.now(); state.dayNotes[k] = cloudForStoreDay(l); lsDays = true; }
+        c.dirtyDays.add(k); pushNeeded = true;
+      }
+      return;
+    }
+    if (!l){
+      const next = cloudForStoreDay(r);
+      state.dayNotes[k] = next; lsDays = true;
+      if (!next.deleted) changes.days = true;
+      return;
+    }
+    const lt = l.updatedAt || 0, rt = r.updatedAt || 0;
+    if (rt > lt){
+      const next = cloudForStoreDay(r);
+      if (cloudDayKey(l) !== cloudDayKey(next)) changes.days = true;
+      state.dayNotes[k] = next; lsDays = true;
+    } else if (lt > rt){
+      c.dirtyDays.add(k); pushNeeded = true;
+    } else if (cloudDayKey(l) !== cloudDayKey(r)){
+      if (rt > 0){
+        const next = cloudForStoreDay(r);
+        if (cloudDayKey(l) !== cloudDayKey(next)) changes.days = true;
+        state.dayNotes[k] = next; lsDays = true;
+      } else {
+        state.dayNotes[k] = cloudForStoreDay(Object.assign({}, l, { updatedAt: Date.now() }));
+        lsDays = true; c.dirtyDays.add(k); pushNeeded = true;
+      }
+    }
+  });
+
+  if (lsPlaces) saveLS(LS_PLACES, state.places);
+  if (lsDays) saveLS(LS_DAYS, state.dayNotes);
+  if (changes.places || changes.days){
+    state.statsCache = null; state.calCache = null; state.pmLimit = 30;
+    invalidateSearch();
+    if (state.date) renderDay();
+    const pmEditing = document.activeElement && $('pmList') && $('pmList').contains(document.activeElement);
+    if (!$('placesModal').hidden && !pmEditing) renderPlacesModal();
+    if (!$('statsModal').hidden) renderStats();
+    if (!$('calModal').hidden) renderCalendar();
+    if (!$('tripsModal').hidden) renderTripsModal();
+  }
+
+  // ── 설정 (보폭·체중·병합 반경·여행 기준·테마) ──
+  const rs = (data.settings && typeof data.settings === 'object') ? data.settings : null;
+  if (rs){
+    const rt = cloudNum(rs.updatedAt);
+    const lt = cloudSettingsTs();
+    const localSnap = {
+      stride: state.settings.stride, weight: state.settings.weight, mergeRadius: state.mergeRadius,
+      tripMode: state.tripMode, theme: state.theme, updatedAt: lt
+    };
+    if (rt > lt){
+      if (cloudSettingsDiffer(rs, localSnap)){ applyRemoteSettings(rs); changes.settings = true; }
+      else saveCloudSettingsTs(rt);
+    } else if (lt > rt){
+      c.dirtySettings = true; pushNeeded = true;
+    } else if (cloudSettingsDiffer(rs, localSnap)){
+      if (rt > 0){ applyRemoteSettings(rs); changes.settings = true; }
+      else { saveCloudSettingsTs(Date.now()); c.dirtySettings = true; pushNeeded = true; }
+    }
+  } else {
+    if (!cloudSettingsTs()) saveCloudSettingsTs(Date.now());
+    c.dirtySettings = true; pushNeeded = true;
+  }
+
+  c.lastSyncAt = Date.now();
+  c.error = '';
+  c.status = 'synced';
+  renderCloudUi();
+  if (pushNeeded) cloudSchedulePush(opts.initial ? 60 : 400);
+  const anyChange = changes.places || changes.days || changes.settings;
+  if (!opts.initial && !opts.manual && anyChange) showToast('☁️ 다른 기기 기록 동기화됨');
+}
+function cloudSubscribe(){
+  const c = state.cloud;
+  if (!c.ready || !c.db || !c.docRef || !c.user) return;
+  if (c.unsub){ try { c.unsub(); } catch(e){} c.unsub = null; }
+  c.initialDone = false;
+  c.status = 'syncing'; c.error = ''; renderCloudUi();
+  try {
+    c.unsub = c.fsMod.onSnapshot(c.docRef, (snap) => {
+      const initial = !c.initialDone;
+      c.initialDone = true;
+      cloudMergeRemote((snap && snap.exists()) ? snap.data() : {}, { initial: initial });
+    }, (err) => {
+      cloudHandleError(err, 'listen');
+    });
+  } catch(err){ cloudHandleError(err, 'listen'); }
+}
+function cloudOnAuth(user){
+  const c = state.cloud;
+  c.user = user || null;
+  if (c.unsub){ try { c.unsub(); } catch(e){} c.unsub = null; }
+  c.initialDone = false; c.busyManual = false;
+  if (!user){
+    c.status = 'signedout'; c.error = ''; c.lastSyncAt = 0;
+    renderCloudUi();
+    return;
+  }
+  if (!c.ready || !c.db){ c.status = 'error'; c.error = '클라우드 동기화를 준비하지 못했어요. 새로고침해 주세요.'; renderCloudUi(); return; }
+  cloudSubscribe();
+}
+async function cloudManualSync(){
+  const c = state.cloud, n = state.nas;
+  if (!n.ready){
+    showToast(n.loadError ? '밤 NAS 연결을 준비하지 못했어요. 인터넷 연결을 확인해 주세요.' : '밤 NAS 연결 준비 중이에요. 잠시 후 다시 시도해 주세요.');
+    return;
+  }
+  if (!c.user){ nasLogin(); return; }
+  if (c.busyManual) return;
+  c.busyManual = true; c.error = ''; renderCloudUi();
+  try {
+    await cloudFlush();
+    const snap = await c.fsMod.getDocFromServer(c.docRef);
+    cloudMergeRemote((snap && snap.exists()) ? snap.data() : {}, { manual: true });
+    showToast('☁️ 지금 동기화 완료 · ' + cloudFmtTime(c.lastSyncAt));
+  } catch(err){
+    cloudHandleError(err, 'manual');
+    showToast(c.error || '동기화하지 못했어요', 3200);
+  } finally {
+    c.busyManual = false; renderCloudUi();
+  }
+}
+function renderCloudUi(){
+  const c = state.cloud;
+  const dot = $('cloudDot'), title = $('cloudTitle'), sub = $('cloudSub'), btn = $('btnCloudSync');
+  let dotCls = 'off', titleTxt = '', subTxt = '', subErr = false;
+  if (!c.ready && !state.nas.loadError){ dotCls = 'syncing'; titleTxt = '☁️ 동기화 준비 중…'; subTxt = '밤 NAS 연결을 준비하고 있어요.'; }
+  else if (!c.ready && state.nas.loadError){ dotCls = 'err'; titleTxt = '⚠️ 동기화 연결 실패'; subTxt = '밤 NAS 연결을 준비하지 못했어요. 인터넷 연결을 확인한 뒤 새로고침해 주세요.'; subErr = true; }
+  else if (!c.user){ dotCls = 'off'; titleTxt = '로그인하면 자동 동기화'; subTxt = '로그인하면 장소 이름·메모·칼로리가 DeX·폰·PC에 실시간 동기화돼요.'; }
+  else if (c.status === 'syncing'){ dotCls = 'syncing'; titleTxt = '☁️ 동기화 중…'; subTxt = '다른 기기의 최신 기록을 맞추는 중이에요.'; }
+  else if (c.status === 'synced'){ dotCls = 'synced'; titleTxt = '☁️ 실시간 동기화 켜짐'; subTxt = '마지막 동기화 ' + cloudFmtTime(c.lastSyncAt); }
+  else if (c.status === 'offline'){ dotCls = 'offline'; titleTxt = '📴 오프라인'; subTxt = c.error || '연결되면 자동으로 다시 동기화할게요.'; }
+  else { dotCls = 'err'; titleTxt = '⚠️ 동기화 오류'; subTxt = c.error || '동기화 중 문제가 생겼어요.'; subErr = true; }
+  if (dot) dot.className = 'cloud-dot ' + dotCls;
+  if (title) title.textContent = titleTxt;
+  if (sub){ sub.textContent = subTxt; sub.className = 'cloud-sub' + (subErr ? ' err' : ''); }
+  if (btn) btn.disabled = !c.ready || !!c.busyManual;
+  const pm = $('pmCloudNote');
+  if (pm){
+    const on = !!(c.ready && c.user);
+    pm.classList.toggle('on', on);
+    pm.innerHTML = on ? '<span class="emoji">☁️</span> 다른 기기 자동 연동 중' : '<span class="emoji">☁️</span> 로그인하면 DeX·폰 자동 연동';
+  }
+  const p1 = $('pillPriv'), p2 = $('pillAcct');
+  if (p1) p1.innerHTML = (c.ready && c.user) ? '<span class="emoji">☁️</span> 밤 NAS 전용 · 실시간 동기화' : '<span class="emoji">🔒</span> 브라우저 내부 전용 · 서버 전송 없음';
+  if (p2) p2.innerHTML = (c.ready && c.user) ? '<span class="emoji">👤</span> 개인용 · DeX·폰·PC 동기화' : '<span class="emoji">👤</span> 개인용 · 로컬 전용';
 }
 
 /* ───────── settings drawer ───────── */
@@ -3780,6 +4226,7 @@ function applySettings(){
   const weight = Math.min(200, Math.max(30, parseFloat($('setWeight').value) || DEFAULT_SETTINGS.weight));
   state.settings = { stride: Math.round(stride*100)/100, weight: Math.round(weight) };
   saveLS(LS_SETTINGS, state.settings);
+  cloudStampSettings();
   state.statsCache = null;
   state.calCache = null;
   if (state.date) renderDay();
@@ -4009,7 +4456,8 @@ function bindEvents(){
   $('placeReset').addEventListener('click', () => {
     const ctx = state.placeModalCtx; if (!ctx) return;
     const keys = placeCustomKeys(ctx.key); // v5: 합친 그룹이면 모든 memberIds에서 함께 삭제
-    for (const k of keys) delete state.places[k];
+    const ts = Date.now();
+    for (const k of keys){ state.places[k] = { name: '', memo: '', icon: '', deleted: true, updatedAt: ts }; cloudMarkPlace(k); }
     saveLS(LS_PLACES, state.places);
     closePlaceModal(); invalidateSearch(); state.statsCache = null; state.calCache = null; renderDay();
     showToast('장소 이름을 삭제했어요');
@@ -4065,6 +4513,22 @@ function bindEvents(){
     showNasBanner(false);
   });
 
+  // v6: Firestore 실시간 동기화
+  $('btnCloudSync').addEventListener('click', cloudManualSync);
+  window.addEventListener('online', () => {
+    const c = state.cloud;
+    if (!c.user) return;
+    if (c.status === 'offline' || !c.unsub) cloudSubscribe();
+    else if (cloudHasDirty()) cloudSchedulePush(150);
+  });
+  window.addEventListener('offline', () => {
+    const c = state.cloud;
+    if (c.user && c.status !== 'error'){
+      c.status = 'offline'; c.error = '오프라인 상태예요. 연결되면 자동으로 다시 동기화할게요.';
+      renderCloudUi();
+    }
+  });
+
   // keyboard shortcuts (desktop)
   document.addEventListener('keydown', (e) => {
     if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
@@ -4115,6 +4579,7 @@ async function boot(){
     showToast('IndexedDB를 열지 못했어요: ' + (err && err.message ? err.message : ''));
   }
   refreshDrawerInfo();
+  renderCloudUi();
   window.__appState = state;
   window.__appReady = true;
   void initNas();
