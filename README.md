@@ -1,11 +1,11 @@
-# 밤 (Bam-NAS) — 도범님 개인 전용 저장소
+# 밤 (Bam-NAS) — 개인 전용 저장소
 
-기존 `경남회관 NAS`(`akaks1299-ship-it/nas`)를 복제해 **도범님 단독 사용**으로 만든 개인용 파일 저장소입니다.
+기존 `경남회관 NAS`(`nas` 저장소)를 복제해 **소유자 단독 사용**으로 만든 개인용 파일 저장소입니다.
 
 - 라이브 주소: **https://akaks1299-ship-it.github.io/bam-nas/**
-- 저장 위치: 개인 OneDrive(`ckehqja@gmail.com`) 루트의 **`Bam-NAS`** 폴더 (기존 경남회관 NAS의 `TeamVault-NAS` 폴더와 완전 분리)
+- 저장 위치: 개인 OneDrive(`<owner-email>`) 루트의 **`Bam-NAS`** 폴더 (기존 경남회관 NAS의 `TeamVault-NAS` 폴더와 완전 분리)
 - 저장 상한: **200GB** (`200 × 1024³` bytes, 초과 업로드 자동 차단 · 80% 이상이면 상단 용량 배너)
-- 로그인 허용 계정: **`ckehqja@gmail.com` 단독**
+- 로그인 허용 계정: **소유자 계정(`<owner-email>`) 단독**
 
 ## 무엇이 들어 있나
 
@@ -14,21 +14,21 @@
 - Cloudflare Worker **`bam-nas-r2`** (`https://bam-nas-r2.akaks1299.workers.dev`) — 기존 `teamvault-nas-r2`와 별도 Worker
   - `ONEDRIVE_ROOT_FOLDER = "Bam-NAS"` (OneDrive 루트 바로 아래 `Bam-NAS` 폴더에만 저장)
   - 기존 Worker와 같은 KV(`teamvault-onedrive-kv`)를 바인딩해 이미 승인된 Microsoft refresh token을 재사용 (새 OAuth 동의 불필요)
-  - `worker.js` 의 `BAM_ALLOWED_EMAIL` 검사로 `ckehqja@gmail.com` Firebase ID 토큰만 통과 (다른 계정은 `403 email_not_allowed`)
-- 고정 개인 워크스페이스 ID **`bam_personal_chadobeom`** — 경남회관 NAS 의 `ws_…` 워크스페이스·데이터와 섞이지 않음
+  - `worker.js` 의 `BAM_ALLOWED_EMAIL` 검사로 `<owner-email>` Firebase ID 토큰만 통과 (다른 계정은 `403 email_not_allowed`)
+- 고정 개인 워크스페이스 ID **`<personal-workspace-id>`** — 경남회관 NAS 의 `ws_…` 워크스페이스·데이터와 섞이지 않음
   - 첫 로그인 시 워크스페이스 · 소유자 멤버 · 멤버십 색인 · OneDrive 저장 설정(`Bam-NAS` / 밤 전용 Worker)을 자동 생성
 
 ## 계정 단독 잠금 (3중)
 
 1. **앱 코드 (`src/App.tsx`, `src/lib/bamConfig.ts`)**
-   - 로그인 직후 `email.toLowerCase() === 'ckehqja@gmail.com'` 이고 `emailVerified !== false` 인지 검사
+   - 로그인 직후 `email.toLowerCase() === '<owner-email>'` 이고 `emailVerified !== false` 인지 검사
    - 다르면 즉시 `signOut()` 하고 "허용되지 않은 계정입니다." 안내 화면만 표시 (데이터 구독·로드는 실행하지 않음)
    - 로그인 상태에서도 허용 계정이 아니면 워크스페이스/노드 구독을 시작하지 않음
 2. **Worker (`worker/worker.js`)**
-   - Firebase ID 토큰의 `email` 이 `ckehqja@gmail.com` 이 아니면 모든 `/onedrive/*` 요청을 `403` 으로 거부
+   - Firebase ID 토큰의 `email` 이 `<owner-email>` 이 아니면 모든 `/onedrive/*` 요청을 `403` 으로 거부
 3. **Firestore 규칙 (`firestore.rules`) — 서버 측 잠금**
    - 이 저장소의 `firestore.rules` 는 **기존 경남회관 NAS 규칙 + 밤 규칙 병합본**입니다.
-   - 일반 `workspaces/{workspaceId}` 규칙 전체에 `workspaceId != 'bam_personal_chadobeom'` 가드를 추가해 앱 관리자(`akaks1299@gmail.com`)를 포함한 다른 계정이 밤 워크스페이스에 접근하지 못하게 했고, 별도 블록에서 `request.auth.token.email == 'ckehqja@gmail.com' && request.auth.token.email_verified == true` 를 요구합니다.
+   - 일반 `workspaces/{workspaceId}` 규칙 전체에 `workspaceId != '<personal-workspace-id>'` 가드를 추가해 앱 관리자(`<admin-email>`)를 포함한 다른 계정이 밤 워크스페이스에 접근하지 못하게 했고, 별도 블록에서 `request.auth.token.email == '<owner-email>' && request.auth.token.email_verified == true` 를 요구합니다.
 
 ### Firestore 규칙 배포 (아직 콘솔에 반영 전이면 이 한 단계가 필요)
 
@@ -39,12 +39,12 @@ Firebase 콘솔 → 프로젝트 `brave-gate-dlhpf` → Firestore Database → *
 
 | 항목 | 경남회관 NAS (`/nas/`) | 밤 (`/bam-nas/`) |
 | --- | --- | --- |
-| 저장소 | `akaks1299-ship-it/nas` | `akaks1299-ship-it/bam-nas` |
-| 워크스페이스 | `ws_…` 임의 | `bam_personal_chadobeom` 고정 |
+| 저장소 | `nas` | `bam-nas` |
+| 워크스페이스 | `ws_…` 임의 | `<personal-workspace-id>` 고정 |
 | OneDrive 폴더 | `TeamVault-NAS` | `Bam-NAS` |
 | Worker | `teamvault-nas-r2` | `bam-nas-r2` |
 | 상한 | 100GB | 200GB |
-| 로그인 | 경남회관 초대 코드 | `ckehqja@gmail.com` 단독 |
+| 로그인 | 경남회관 초대 코드 | `<owner-email>` 단독 |
 | Firebase 앱 이름 | `[DEFAULT]` (기본 앱) | `bam-personal` (Auth 세션 키 분리) |
 | SW 캐시 | `gyeongnam-nas-*` | `bam-nas-bam-v9` (`scope: /bam-nas/`) |
 | 테마 | 앰버/골드 | 연보라(라벤더) `#d8b4fe → #a78bfa` |
