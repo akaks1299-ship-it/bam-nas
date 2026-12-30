@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
-<title>내 타임라인 v2.12.30.09</title>
+<title>내 타임라인 v3.12.30.10</title>
 <script>try{if(localStorage.getItem('tv_theme_v1')==='dark')document.documentElement.dataset.theme='dark';}catch(e){}</script>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
 <style>
@@ -492,6 +492,7 @@ html[data-theme="dark"] .cal-legend .sw.lv4{background:#34d399}
 html[data-theme="dark"] #map{background:var(--map-bg)}
 html[data-theme="dark"] .map-panel{background:#1b2740}
 html[data-theme="dark"] #map.tiles-dark-filter .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.82) contrast(.92) saturate(.8)}
+html[data-theme="dark"] .pm-map.tiles-dark-filter .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.82) contrast(.92) saturate(.8)}
 
 /* ═════════ dark theme overrides ═════════ */
 html[data-theme="dark"] body{color:var(--ink); background:var(--bg)}
@@ -624,6 +625,98 @@ html[data-theme="dark"] .spider-link{stroke:#93a4bc}
   html[data-theme="dark"] .list-panel{background:var(--bg); border-right-color:var(--line)}
 }
 .howto{word-break:keep-all}
+
+/* ═════════ v3 additions ═════════ */
+/* v3: place manager mini map + geo suggestions */
+.pm-focus{display:flex; align-items:center; gap:6px; margin-bottom:8px; padding:6px 9px; border-radius:10px; background:var(--brand-soft); border:1px solid var(--line); font-size:10.5px; font-weight:700; color:var(--brand)}
+.pm-focus-txt{flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.pm-focus-clear{flex:0 0 auto; height:24px; border-radius:999px; border:1px solid var(--line); background:var(--card); color:var(--ink2); font-size:9.5px; font-weight:700; padding:0 8px; white-space:nowrap}
+.pm-actions{display:flex; gap:5px; margin-top:6px; flex-wrap:nowrap}
+.pm-act{height:27px; border-radius:8px; border:1px solid var(--line); background:var(--soft); color:var(--ink2); font-size:10px; font-weight:700; padding:0 8px; display:inline-flex; align-items:center; gap:3px; white-space:nowrap; font-family:inherit}
+.pm-act:active{transform:translateY(1px)}
+.pm-act.open{border-color:var(--brand); background:var(--brand-soft); color:var(--brand)}
+.pm-act.busy{opacity:.6}
+.pm-sugg{margin-top:6px; padding:7px 8px; border-radius:10px; border:1px solid var(--line); background:var(--soft)}
+.geo-note{font-size:9.5px; color:var(--muted); line-height:1.45; font-weight:600}
+.geo-note.err{color:#b45309}
+html[data-theme="dark"] .geo-note.err{color:#fcd34d}
+.geo-chips{display:flex; flex-wrap:wrap; gap:4px; margin-top:5px}
+.geo-chip{display:inline-flex; align-items:center; gap:3px; max-width:100%; height:27px; border-radius:999px; border:1px solid var(--line); background:var(--card); color:var(--ink); font-size:10.5px; font-weight:700; padding:0 9px; box-shadow:var(--shadow-sm); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-family:inherit}
+.geo-chip:active{transform:translateY(1px)}
+.geo-chip.sel{border-color:var(--brand); background:var(--brand-soft); color:var(--brand)}
+.geo-chip-ico{font-size:11px; line-height:1}
+.geo-fallback{display:flex; gap:5px; margin-top:5px; flex-wrap:wrap}
+.geo-fallback a{display:inline-flex; align-items:center; gap:3px; height:25px; padding:0 8px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--brand); font-size:9.5px; font-weight:700; text-decoration:none; white-space:nowrap}
+.geo-spin{display:inline-block; width:10px; height:10px; border-radius:50%; border:2px solid var(--line2); border-top-color:var(--brand); animation:spin .8s linear infinite; vertical-align:-1px; margin-right:4px}
+.pm-mapbox{margin-top:6px}
+.pm-map{position:relative; height:170px; border-radius:11px; overflow:hidden; border:1px solid var(--line); background:#e8edf3; z-index:0}
+.pm-map .leaflet-control-zoom a{width:25px; height:25px; line-height:25px; font-size:14px}
+.pm-map .leaflet-control-attribution{font-size:7.5px !important}
+.pm-map-err{padding:22px 10px; text-align:center; font-size:10.5px; color:var(--muted); line-height:1.5}
+html[data-theme="dark"] .pm-map{background:var(--map-bg)}
+.pm-maplinks{display:flex; gap:4px; margin-top:5px; flex-wrap:wrap}
+.pm-maplink{height:27px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--ink2); font-size:9.5px; font-weight:700; padding:0 8px; display:inline-flex; align-items:center; gap:3px; text-decoration:none; white-space:nowrap; font-family:inherit}
+.pm-maplink:active{transform:translateY(1px)}
+.pm-maplink.lastvisit{color:var(--brand); background:var(--brand-soft)}
+.pm-pin-wrap{background:transparent; border:none}
+.pm-pin{width:30px; height:30px; border-radius:50%; display:flex; align-items:center; justify-content:center; color:#fff; font-size:14px; font-weight:800; border:2.5px solid #fff; box-shadow:0 2px 8px rgba(15,23,42,.42)}
+html[data-theme="dark"] .pm-pin{border-color:#0d1729}
+.place-sugg-row{display:flex; align-items:center; gap:6px; margin-top:6px; flex-wrap:wrap}
+.geo-inline-note{font-size:9px; color:var(--faint); line-height:1.35}
+/* v3: stats quick trip button + clickable top8 */
+.stat-quick{margin:0 0 10px}
+.stat-trip-btn{width:100%; height:36px; border-radius:11px; border:1px solid var(--line); background:var(--card); color:var(--ink); font-size:12px; font-weight:800; display:flex; align-items:center; justify-content:center; gap:5px; box-shadow:var(--shadow-sm); font-family:inherit}
+.stat-trip-btn:active{transform:translateY(1px)}
+.place-row-btn{width:100%; border:none; background:transparent; padding:6px 0; text-align:left; cursor:pointer; font-family:inherit; color:inherit}
+.place-row-btn:active{background:var(--chip); border-radius:8px}
+.place-go{flex:0 0 auto; font-size:14px; font-weight:800; color:var(--faint); margin-left:2px}
+/* v3: trips modal */
+.trip-chips{display:flex; gap:5px; flex-wrap:wrap; margin-bottom:8px}
+.trip-chip{height:28px; padding:0 10px; border-radius:999px; border:1px solid var(--line); background:var(--card); color:var(--ink2); font-size:10.5px; font-weight:800; white-space:nowrap; font-family:inherit}
+.trip-chip.on{background:var(--brand); border-color:var(--brand); color:#fff}
+html[data-theme="dark"] .trip-chip.on{color:#06101f}
+.trip-summary{font-size:11.5px; color:var(--ink2); margin-bottom:8px; line-height:1.4}
+.trip-summary b{color:var(--ink); font-weight:800}
+.trip-sum-th{color:var(--faint); font-weight:600; font-size:10px}
+.trip-list{display:flex; flex-direction:column; gap:7px}
+.trip-card{display:block; width:100%; text-align:left; border:1px solid var(--line); background:var(--card); border-radius:13px; padding:9px 10px; box-shadow:var(--shadow-sm); font-family:inherit; color:inherit}
+.trip-card:active{transform:translateY(1px); background:var(--soft)}
+.trip-row1{display:flex; align-items:center; gap:6px; min-width:0}
+.trip-date{font-size:12.5px; font-weight:800; letter-spacing:-.01em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.trip-badge{flex:0 0 auto; font-size:9px; font-weight:800; padding:1px 6px; border-radius:999px; background:var(--chip); color:var(--ink2)}
+.trip-badge.multi{background:#fdf2f8; color:#be185d}
+html[data-theme="dark"] .trip-badge.multi{background:#3a1b2e; color:#f9a8d4}
+.trip-go{margin-left:auto; flex:0 0 auto; font-size:13px; font-weight:800; color:var(--brand)}
+.trip-row2{display:flex; align-items:baseline; gap:6px; flex-wrap:wrap; margin-top:4px; font-size:10px; color:var(--muted); font-weight:600}
+.trip-row2 b{color:var(--ink); font-weight:800; font-size:11px}
+.trip-modes{display:flex; flex-wrap:wrap; gap:4px; margin-top:5px}
+.trip-mode-chip{display:inline-flex; align-items:center; gap:2px; font-size:9.5px; font-weight:700; padding:1px 7px; border-radius:999px; background:var(--chip); color:var(--ink2); white-space:nowrap}
+.trip-note{margin-top:5px; font-size:10px; color:var(--ink2); line-height:1.4; word-break:break-word}
+.trip-note-l{display:inline-block; font-size:8.5px; font-weight:800; color:var(--muted); background:var(--chip); border-radius:5px; padding:0 4px; margin-right:4px; vertical-align:1px}
+.trip-note.memo{color:#92400e}
+html[data-theme="dark"] .trip-note.memo{color:#fcd34d}
+/* v3: calendar year/month picker + trip button */
+.cal-title-btn{flex:1; min-width:0; height:30px; border:1px solid transparent; background:transparent; border-radius:9px; font-size:15px; font-weight:800; letter-spacing:-.02em; display:inline-flex; align-items:center; justify-content:center; gap:3px; white-space:nowrap; padding:0 4px; color:var(--ink); font-family:inherit}
+.cal-title-btn:active,.cal-title-btn.open{background:var(--brand-soft); border-color:var(--line); color:var(--brand)}
+.cal-caret{font-size:10px; opacity:.65; line-height:1}
+.cal-picker{margin-bottom:9px; padding:9px 9px 8px; border-radius:12px; border:1px solid var(--line); background:var(--soft)}
+.cal-pk-label{font-size:9px; font-weight:800; color:var(--muted); margin:0 0 4px; letter-spacing:.02em}
+.cal-pk-years{display:flex; gap:5px; flex-wrap:wrap; margin-bottom:8px}
+.cal-pk-year{height:28px; padding:0 11px; border-radius:9px; border:1px solid var(--line); background:var(--card); color:var(--ink2); font-size:11px; font-weight:800; font-family:inherit}
+.cal-pk-year.on{background:var(--brand); border-color:var(--brand); color:#fff}
+html[data-theme="dark"] .cal-pk-year.on{color:#06101f}
+.cal-pk-months{display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px}
+.cal-pk-month{position:relative; height:30px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--muted); font-size:10.5px; font-weight:700; display:flex; align-items:center; justify-content:center; gap:3px; padding:0; font-family:inherit}
+.cal-pk-month.has{color:var(--ink); font-weight:800}
+.cal-pk-month.on{background:var(--brand); border-color:var(--brand); color:#fff}
+html[data-theme="dark"] .cal-pk-month.on{color:#06101f}
+.cal-pk-dot{width:5px; height:5px; border-radius:50%; background:var(--green); display:inline-block; flex:0 0 auto}
+.cal-pk-month.on .cal-pk-dot{background:#fff}
+html[data-theme="dark"] .cal-pk-month.on .cal-pk-dot{background:#06101f}
+.cal-pk-hint{font-size:9px; color:var(--faint); margin-top:6px; line-height:1.35}
+.cal-trip-btn{width:100%; height:32px; margin-top:8px; border-radius:9px; border:1px solid var(--line); background:var(--soft); color:var(--ink); font-size:11px; font-weight:800; display:flex; align-items:center; justify-content:center; gap:4px; font-family:inherit}
+.cal-trip-btn:active{transform:translateY(1px)}
+#btnTrips{font-size:13px}
 </style>
 </head>
 <body class="no-data">
@@ -633,7 +726,7 @@ html[data-theme="dark"] .spider-link{stroke:#93a4bc}
     <div class="brand-row">
       <div class="logo emoji">🗺️</div>
       <h1>내 타임라인</h1>
-      <span class="ver" id="verBadge">v2.12.30.09</span>
+      <span class="ver" id="verBadge">v3.12.30.10</span>
       <div class="brand-spacer"></div>
       <div class="top-btns">
         <button class="btn" id="btnStats" type="button"><span class="emoji">📊</span> 통계</button>
@@ -661,6 +754,7 @@ html[data-theme="dark"] .spider-link{stroke:#93a4bc}
     <button class="quick-btn accent" id="btnToday" type="button">오늘</button>
     <button class="quick-btn" id="btnLatest" type="button">최근 기록일</button>
     <button class="nav-btn cal-btn" id="btnCalendar" type="button" aria-label="달력 히트맵" title="달력 히트맵"><span class="emoji">📅</span></button>
+    <button class="nav-btn trips-btn" id="btnTrips" type="button" aria-label="여행·장거리 모아보기" title="여행·장거리 모아보기"><span class="emoji">✈️</span></button>
   </section>
 
   <section class="kpis" id="kpiBlock">
@@ -771,6 +865,11 @@ html[data-theme="dark"] .spider-link{stroke:#93a4bc}
       <div class="field">
         <label for="placeNameInput">이름 <span style="font-weight:500;color:#94a3b8">(예: 회사, 자주 가는 국밥집)</span></label>
         <input id="placeNameInput" type="text" maxlength="40" placeholder="이름을 붙여 주세요">
+        <div class="place-sugg-row">
+          <button type="button" class="pm-act" id="placeSuggestBtn"><span class="emoji">✨</span> 이름 추천</button>
+          <span class="geo-inline-note">누를 때만 이 좌표 1개를 OpenStreetMap에 조회해요</span>
+        </div>
+        <div class="pm-sugg" id="placeSugg" hidden></div>
       </div>
       <div class="field">
         <label>아이콘 <span style="font-weight:500;color:#94a3b8">(빠른 선택)</span></label>
@@ -780,7 +879,7 @@ html[data-theme="dark"] .spider-link{stroke:#93a4bc}
         <label for="placeMemoInput">메모 <span style="font-weight:500;color:#94a3b8">(선택)</span></label>
         <input id="placeMemoInput" type="text" maxlength="120" placeholder="짧은 메모">
       </div>
-      <p class="hint">같은 장소(placeId)에 다시 방문하면 어느 날짜든 이 이름이 자동으로 표시됩니다. 이름은 이 브라우저에만 저장돼요.</p>
+      <p class="hint">같은 장소(placeId)에 다시 방문하면 어느 날짜든 이 이름이 자동으로 표시됩니다. 이름은 이 브라우저에만 저장돼요.<br><span class="emoji">✨</span> 이름 추천 버튼을 누를 때만 해당 좌표 1개를 OpenStreetMap에 조회해 후보 이름을 가져옵니다.</p>
       <div class="modal-actions">
         <button class="btn ghost danger" id="placeReset" type="button" hidden>이름 삭제</button>
         <button class="btn ghost" id="placeCancel" type="button">취소</button>
@@ -802,9 +901,10 @@ html[data-theme="dark"] .spider-link{stroke:#93a4bc}
         <input class="pm-search" id="pmSearch" type="search" placeholder="이름 · 좌표로 찾기" autocomplete="off">
         <span class="pm-total" id="pmTotal"></span>
       </div>
+      <div class="pm-focus" id="pmFocus" hidden></div>
       <div class="pm-list" id="pmList"></div>
       <button class="pm-more" id="pmMore" type="button" hidden></button>
-      <p class="hint" style="margin-top:8px">이름과 아이콘을 저장하면 모든 날짜의 같은 장소(타임라인 카드·지도·검색·통계 TOP 8)에 바로 반영돼요. 이 브라우저(localStorage)에만 저장됩니다.</p>
+      <p class="hint" style="margin-top:8px">이름과 아이콘을 저장하면 모든 날짜의 같은 장소(타임라인 카드·지도·검색·통계 TOP 8)에 바로 반영돼요. 이 브라우저(localStorage)에만 저장됩니다.<br><span class="emoji">🗺️</span> 위치를 누르면 작은 지도 · 카카오맵/구글맵 · 최근 방문일 보기가 열려요.<br><span class="emoji">✨</span> 이름 추천을 누를 때만 그 좌표 1개를 OpenStreetMap(Nominatim)에 조회해 후보 이름을 가져오고, 결과는 이 브라우저에 캐시돼요.</p>
     </div>
   </div>
 </div>
@@ -814,19 +914,42 @@ html[data-theme="dark"] .spider-link{stroke:#93a4bc}
   <div class="modal small cal-modal" role="dialog" aria-modal="true" aria-label="달력 히트맵">
     <div class="modal-head">
       <button class="cal-nav" id="calPrev" type="button" aria-label="이전 달">◀</button>
-      <h2 id="calTitle">—</h2>
+      <button class="cal-title-btn" id="calTitle" type="button" aria-label="연도·월 빠른 선택" title="연도·월 빠른 선택"><span id="calTitleTxt">—</span><span class="cal-caret">▾</span></button>
       <button class="cal-nav" id="calNext" type="button" aria-label="다음 달">▶</button>
       <button class="close" type="button" id="calClose" aria-label="닫기">✕</button>
     </div>
     <div class="modal-body">
+      <div class="cal-picker" id="calPicker" hidden></div>
       <div class="cal-week" id="calWeek"></div>
       <div class="cal-grid" id="calGrid"></div>
       <div class="cal-legend">
         <span>적음</span><span class="sw lv0"></span><span class="sw lv1"></span><span class="sw lv2"></span><span class="sw lv3"></span><span class="sw lv4"></span><span>많음</span>
-        <span class="sw trip"></span><span>여행·장거리</span>
+        <span class="sw trip"></span><span id="calTripLegend">여행·장거리</span>
       </div>
+      <button type="button" class="cal-trip-btn" id="calOpenTrips"><span class="emoji">✈️</span> 여행·장거리 모아보기</button>
       <div class="cal-summary" id="calSummary"></div>
-      <div class="cal-hint">날짜를 누르면 그날로 이동해요</div>
+      <div class="cal-hint">날짜를 누르면 그날로 이동해요 · 제목(연도·월)을 누르면 연도·월을 바로 고를 수 있어요</div>
+    </div>
+  </div>
+</div>
+
+<!-- 여행·장거리 모아보기 modal (v3) -->
+<div class="backdrop" id="tripsModal" hidden>
+  <div class="modal small" role="dialog" aria-modal="true" aria-label="여행·장거리 모아보기" style="max-width:540px">
+    <div class="modal-head">
+      <h2><span class="emoji">✈️</span> 여행·장거리 모아보기</h2>
+      <button class="close" type="button" id="tripsClose" aria-label="닫기">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="trip-chips" id="tripChips">
+        <button type="button" class="trip-chip" data-trip-mode="30">30km+</button>
+        <button type="button" class="trip-chip" data-trip-mode="50">50km+</button>
+        <button type="button" class="trip-chip" data-trip-mode="100">100km+</button>
+        <button type="button" class="trip-chip" data-trip-mode="transit"><span class="emoji">🚄</span> 비행기·기차만</button>
+      </div>
+      <div class="trip-summary" id="tripSummary"></div>
+      <div class="trip-list" id="tripList"></div>
+      <p class="hint" style="margin-top:9px">기준: 집(자주 간 장소 HOME)에서 최대 직선거리 · 비행기·기차 이동 · 하루 총 이동 80 km 이상. 기준을 바꾸면 달력의 분홍 여행 점도 함께 바뀌어요. 카드를 누르면 그 여행의 첫날로 이동합니다.</p>
     </div>
   </div>
 </div>
@@ -856,11 +979,11 @@ html[data-theme="dark"] .spider-link{stroke:#93a4bc}
         <div class="data-info" id="dataInfo">불러온 데이터가 없습니다.</div>
         <button class="dbtn" id="btnReloadFile" type="button"><span class="emoji">📂</span> 다른 Timeline.json 불러오기</button>
         <button class="dbtn danger" id="btnClearData" type="button"><span class="emoji">🗑️</span> 브라우저 저장 데이터 삭제</button>
-        <p class="hint">파일 내용은 이 기기·이 브라우저의 IndexedDB에만 저장되며 서버로 전송하지 않습니다. 지도 타일만 OpenStreetMap(라이트)·Esri(다크)에서 불러옵니다(지도에 보이는 범위 정보가 타일 서버로 전송됨).</p>
+        <p class="hint">파일 내용은 이 기기·이 브라우저의 IndexedDB에만 저장되며 서버로 전송하지 않습니다. 지도 타일만 OpenStreetMap(라이트)·Esri(다크)에서 불러옵니다(지도에 보이는 범위 정보가 타일 서버로 전송됨). <span class="emoji">✨</span> 이름 추천을 누를 때만 그 좌표 1개를 OpenStreetMap(Nominatim)에 조회합니다.</p>
       </div>
       <div class="dsec">
         <h3>정보</h3>
-        <p class="hint">버전 <b>v2.12.30.09</b> · 개인용 · 로컬 전용 앱<br>Leaflet 1.9.4 · 지도 타일 &copy; OpenStreetMap contributors · 다크 지도 &copy; Esri</p>
+        <p class="hint">버전 <b>v3.12.30.10</b> · 개인용 · 로컬 전용 앱<br>Leaflet 1.9.4 · 지도 타일 &copy; OpenStreetMap contributors · 다크 지도 &copy; Esri<br><span class="emoji">✨</span> 이름 추천은 버튼을 누를 때만 해당 좌표 1개를 OpenStreetMap(Nominatim)에 조회해요.</p>
       </div>
     </div>
   </div>
@@ -881,16 +1004,19 @@ html[data-theme="dark"] .spider-link{stroke:#93a4bc}
 (function(){
 'use strict';
 /* ════════════════════════════════════════════════════════════
-   내 타임라인 v2.12.30.09 — 로컬 전용 시안
+   내 타임라인 v3.12.30.10 — 로컬 전용 시안
    · 모든 타임라인 데이터는 브라우저 IndexedDB에만 저장
    · index.html 안에는 어떤 좌표·주소·Timeline 데이터도 넣지 않음
+   · ✨ 이름 추천을 누를 때만 해당 좌표 1개를 OpenStreetMap(Nominatim)에 조회
    ════════════════════════════════════════════════════════════ */
-const VERSION = 'v2.12.30.09';
+const VERSION = 'v3.12.30.10';
 const LS_SETTINGS = 'tv_settings_v1';
 const LS_PLACES   = 'tv_places_v1';
 const LS_DAYS     = 'tv_days_v1';
 const LS_THEME    = 'tv_theme_v1';
 const LS_FILTER   = 'tv_filter_v1';
+const LS_GEO      = 'tv_geo_v1';
+const LS_TRIP     = 'tv_trip_v1';
 const DB_NAME = 'nae-timeline-db';
 const DB_VER = 1;
 const DEFAULT_SETTINGS = { stride: 0.73, weight: 70 };
@@ -923,6 +1049,30 @@ const TILE_LIGHT_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 const TILE_DARK_URL = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}';
 const TILE_DARK_REF_URL = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}';
 const TILE_DARK_ATTR = 'Tiles &copy; Esri — Esri, HERE, Garmin, &copy; OpenStreetMap contributors';
+const NOMINATIM_REVERSE = 'https://nominatim.openstreetmap.org/reverse';
+const GEO_MIN_INTERVAL = 1100; // Nominatim 정책: 초당 1회 이하
+const TRIP_MODES = [
+  { key:'30', label:'30km+' },
+  { key:'50', label:'50km+' },
+  { key:'100', label:'100km+' },
+  { key:'transit', label:'비행기·기차만' }
+];
+const TRIP_TRANSPORT = [
+  { type:'FLYING', emoji:'✈️', label:'비행기' },
+  { type:'IN_TRAIN', emoji:'🚄', label:'기차' },
+  { type:'IN_PASSENGER_VEHICLE', emoji:'🚗', label:'차량' },
+  { type:'IN_BUS', emoji:'🚌', label:'버스' },
+  { type:'IN_SUBWAY', emoji:'🚇', label:'지하철' }
+];
+const GEO_ICON_RULES = [
+  { icon:'☕', re:/cafe|coffee|ice_cream|bakery|dessert|beverage|tea_house/ },
+  { icon:'🍜', re:/restaurant|fast_food|food_court|food|bistro|meal_|pizza|chicken|noodle|bbq|barbecue/ },
+  { icon:'🛒', re:/supermarket|convenience|grocery|greengrocer|department_store|mall|market|mart/ },
+  { icon:'🏥', re:/hospital|clinic|pharmacy|doctor|dentist|medical|health|veterinary/ },
+  { icon:'🐕', re:/park|garden|playground|dog_park|nature_reserve|recreation_ground|pitch|sports/ },
+  { icon:'🏢', re:/office|commercial|company|industrial|bank|school|college|university|kindergarten|government|public_building|civic/ },
+  { icon:'🏠', re:/house|apartment|residential|dormitory|terrace/ }
+];
 
 const MODE = {
   WALKING:              { label:'걷기',       color:'#10b981', emoji:'🚶' },
@@ -964,7 +1114,12 @@ const state = {
   calYm: null,
   pmQuery: '',
   pmLimit: 30,
-  pmIconDraft: {}
+  pmIconDraft: {},
+  pmFocusKey: null,
+  pmOpenMapKey: null,
+  tripMode: '50',
+  tripDaysCache: null,
+  calPickYear: null
 };
 
 /* ───────── tiny helpers ───────── */
@@ -1158,6 +1313,10 @@ function setTheme(t, opts){
   themeButtonUi();
   updateTileLayer();
   if (map) setTimeout(() => { if (map) map.invalidateSize(); }, 60);
+  if (pmMiniRow && pmMiniRow.isConnected){
+    const r = pmMiniRow;
+    setTimeout(() => { if (pmMiniRow === r && r.isConnected) openMiniMap(r); }, 40);
+  }
 }
 function toggleTheme(){ setTheme(state.theme === 'dark' ? 'light' : 'dark'); }
 function makeLightTileLayer(){
@@ -1307,6 +1466,7 @@ async function importFile(file){
   state.dates = daysList.map(d => d.date);
   state.statsCache = null;
   state.calCache = null;
+  state.tripDaysCache = null;
   buildFreq(meta.freq);
   $('importOverlay').hidden = true;
   document.body.classList.remove('no-data');
@@ -1866,9 +2026,12 @@ function computeStats(){
         if (s.type === 'WALKING'){ walkDist += s.d; mo.walk += s.d; }
       } else if (s.k === 'v'){
         const key = placeKeyOf(s);
-        const p = places[key] || (places[key] = { key, count:0, dwell:0, lat:s.lat, lng:s.lng, st:s.st });
+        const p = places[key] || (places[key] = { key, count:0, dwell:0, lat:s.lat, lng:s.lng, st:s.st, lastDate:'', lastSh:'', lastEh:'', lastS:0 });
         p.count++; p.dwell += Math.max(0, s.e - s.s);
         p.lat = s.lat; p.lng = s.lng; p.st = s.st;
+        if (date > p.lastDate || (date === p.lastDate && s.s >= p.lastS)){
+          p.lastDate = date; p.lastSh = s.sh; p.lastEh = s.eh; p.lastS = s.s;
+        }
       }
     }
     mo.days++;
@@ -1967,24 +2130,27 @@ function renderStats(){
     '</div>';
   }).join('');
 
-  // top places
+  // top places (v3: 행을 누르면 장소 관리에서 그 장소 지도·이름 보기로 바로 이동)
   const top = st.placeList.slice(0, 8);
   const placesHtml = top.map((p, i) => {
     const info = resolvePlace(p.key, p.lat, p.lng, p.st);
     const coord = p.lat.toFixed(4) + ', ' + p.lng.toFixed(4);
-    return '<div class="place-row">' +
+    return '<button type="button" class="place-row place-row-btn" data-place-key="' + esc(p.key) + '" title="장소 관리에서 지도·이름 보기">' +
       '<div class="place-rank">' + (i + 1) + '</div>' +
       '<div class="place-dot" style="background:' + info.color + '"></div>' +
-      '<div class="place-main"><div class="place-name">' + (info.icon ? esc(info.icon) + ' ' : '') + esc(info.name) + '</div><div class="place-sub">' + coord + ' · 총 ' + fmtDurLong(p.dwell) + '</div></div>' +
+      '<div class="place-main"><div class="place-name">' + (info.icon ? esc(info.icon) + ' ' : '') + esc(info.name) + '</div><div class="place-sub">' + coord + ' · 총 ' + fmtDurLong(p.dwell) + (p.lastDate ? ' · 최근 ' + p.lastDate : '') + '</div></div>' +
       '<div class="place-count">' + p.count + '회</div>' +
-    '</div>';
+      '<span class="place-go">›</span>' +
+    '</button>';
   }).join('');
 
   $('statsBody').innerHTML =
-    sumHtml + chartCard +
+    sumHtml +
+    '<div class="stat-quick"><button type="button" class="stat-trip-btn" id="statsOpenTrips"><span class="emoji">✈️</span> 여행·장거리 모아보기</button></div>' +
+    chartCard +
     '<div class="stat-cols">' +
       '<div class="stat-card"><h3><span class="emoji">🧭</span> 이동 수단별 거리 <small>전체 ' + fmtKm(st.totalDist) + ' km</small></h3>' + byModeHtml + '</div>' +
-      '<div class="stat-card"><h3><span class="emoji">📍</span> 자주 간 장소 TOP ' + top.length + ' <small>방문 횟수 기준</small><button type="button" class="legend-reset" id="statsOpenPlaces" style="margin-left:auto">장소 관리 →</button></h3>' + (placesHtml || '<div class="hint">방문 기록이 없습니다.</div>') + '</div>' +
+      '<div class="stat-card"><h3><span class="emoji">📍</span> 자주 간 장소 TOP ' + top.length + ' <small>방문 횟수 기준 · 눌러서 위치 보기</small><button type="button" class="legend-reset" id="statsOpenPlaces" style="margin-left:auto">장소 관리 →</button></h3>' + (placesHtml || '<div class="hint">방문 기록이 없습니다.</div>') + '</div>' +
     '</div>';
 }
 
@@ -2009,8 +2175,10 @@ function openPlaceModal(idx){
     }
   }
   const custom = state.places[key];
-  state.placeModalCtx = { key, idx };
+  state.placeModalCtx = { key, idx, lat: s.lat, lng: s.lng, name: info.name };
   state.placeModalIcon = (custom && custom.icon) || '';
+  placeModalGeoState = null;
+  $('placeSugg').hidden = true; $('placeSugg').innerHTML = '';
   $('placeInfo').innerHTML =
     '<b>현재 표시 이름</b> ' + (info.icon ? esc(info.icon) + ' ' : '') + esc(info.name) + '<br>' +
     '<span class="coords">' + s.lat.toFixed(5) + ', ' + s.lng.toFixed(5) + '</span> · 이 날짜 ' + s.sh + '–' + (s.ed !== s.sd ? '다음날 ' : '') + s.eh + '<br>' +
@@ -2023,7 +2191,7 @@ function openPlaceModal(idx){
   $('placeModal').hidden = false;
   setTimeout(() => $('placeNameInput').focus(), 50);
 }
-function closePlaceModal(){ $('placeModal').hidden = true; state.placeModalCtx = null; }
+function closePlaceModal(){ $('placeModal').hidden = true; state.placeModalCtx = null; placeModalGeoState = null; }
 function savePlaceModal(){
   const ctx = state.placeModalCtx; if (!ctx) return;
   const name = $('placeNameInput').value.trim();
@@ -2040,11 +2208,276 @@ function savePlaceModal(){
   showToast(name ? '‘' + name + '’ 이름을 저장했어요' : (icon ? '아이콘을 저장했어요' : '장소 이름을 삭제했어요'));
 }
 
-/* ───────── place manager (v2: TOP 목록 + 아이콘) ───────── */
+/* ───────── v3: geo suggestions (opt-in Nominatim) ───────── */
+let geoCacheMem = null;
+function geoCache(){
+  if (!geoCacheMem){ geoCacheMem = loadLS(LS_GEO, {}); if (!geoCacheMem || typeof geoCacheMem !== 'object') geoCacheMem = {}; }
+  return geoCacheMem;
+}
+function geoKeyOf(lat, lng){ return (+lat).toFixed(4) + ',' + (+lng).toFixed(4); }
+function geoSaveCache(lat, lng, items){
+  const c = geoCache();
+  c[geoKeyOf(lat, lng)] = { t: Date.now(), items: items };
+  const keys = Object.keys(c);
+  if (keys.length > 300){
+    keys.sort((a, b) => (c[a].t || 0) - (c[b].t || 0));
+    for (let i = 0; i < keys.length - 300; i++) delete c[keys[i]];
+  }
+  saveLS(LS_GEO, c);
+}
+function geoIconFor(data){
+  if (!data) return '';
+  const cat = String(data.category || '').toLowerCase();
+  if (cat === 'highway' || cat === 'boundary' || cat === 'place') return '';
+  const s = (cat + ' ' + String(data.type || '')).toLowerCase();
+  for (const r of GEO_ICON_RULES) if (r.re.test(s)) return r.icon;
+  return '';
+}
+function buildGeoSuggestions(data){
+  const out = [];
+  const push = (text, icon) => {
+    text = String(text == null ? '' : text).replace(/\s+/g, ' ').replace(/^[\s,·\-–]+|[\s,·\-–]+$/g, '').trim();
+    if (!text || text.length < 2) return;
+    if (text.length > 40) text = text.slice(0, 40);
+    if (out.some(x => x.text === text)) return;
+    out.push({ text: text, icon: icon || '' });
+  };
+  if (!data) return out;
+  const a = data.address || {};
+  const poiIcon = geoIconFor(data);
+  const road = a.road || a.pedestrian || a.footway || a.path || '';
+  const hn = a.house_number || '';
+  const hood = a.neighbourhood || a.quarter || a.suburb || a.village || a.hamlet || '';
+  const district = a.city_district || a.borough || a.county || '';
+  const city = a.city || a.town || a.municipality || '';
+  const nm = String(data.name || '').trim();
+  const skipName = !nm || nm === road || nm === district || nm === hood || nm === city || /^[\d\s\-]+$/.test(nm) || nm === '대한민국' || nm === 'South Korea';
+  if (!skipName) push(nm, poiIcon);
+  if (road && (hood || hn)) push((hood ? hood + ' ' : '') + road + (hn ? ' ' + hn : ''), poiIcon);
+  if (district || hood) push([district, hood].filter(Boolean).join(' '), poiIcon);
+  if (road) push(road, poiIcon);
+  if (city && district) push(city + ' ' + district, poiIcon);
+  if (!out.length && data.display_name){
+    const parts = String(data.display_name).split(',').map(s => s.trim()).filter(Boolean);
+    push(parts.slice(0, 3).join(' '), poiIcon);
+  }
+  return out.slice(0, 4);
+}
+async function fetchGeoSuggestions(lat, lng){
+  const ck = geoKeyOf(lat, lng);
+  const c = geoCache();
+  if (c[ck] && Array.isArray(c[ck].items)) return { ok:true, items: c[ck].items, cached: true };
+  const wait = (fetchGeoSuggestions._last || 0) + GEO_MIN_INTERVAL - Date.now();
+  if (wait > 0) await sleep(wait);
+  fetchGeoSuggestions._last = Date.now();
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => { try { ctrl.abort(); } catch(e){} }, 9000);
+  try {
+    const url = NOMINATIM_REVERSE + '?format=jsonv2&lat=' + encodeURIComponent((+lat).toFixed(6)) + '&lon=' + encodeURIComponent((+lng).toFixed(6)) + '&zoom=18&addressdetails=1&accept-language=ko';
+    const res = await fetch(url, { signal: ctrl.signal, headers: { 'Accept': 'application/json' } });
+    if (res.status === 429 || res.status === 403) throw new Error('rate');
+    if (!res.ok) throw new Error('http' + res.status);
+    const data = await res.json();
+    const items = buildGeoSuggestions(data);
+    geoSaveCache(lat, lng, items);
+    return { ok:true, items: items, cached: false };
+  } catch(err){
+    return { ok:false, error: (err && err.name === 'AbortError') ? 'timeout' : (err && err.message ? err.message : 'network') };
+  } finally { clearTimeout(timer); }
+}
+function geoErrText(err){
+  if (err === 'rate' || err === '429') return 'OpenStreetMap 조회가 잠시 제한됐어요. 잠시 후 다시 눌러 보거나 아래 지도 링크로 확인해 주세요.';
+  if (err === 'timeout') return '조회 시간이 초과됐어요. 연결을 확인하거나 아래 지도 링크로 확인해 주세요.';
+  return '주소 조회에 실패했어요(오프라인·차단). 아래 지도 링크로 확인해 주세요.';
+}
+function geoLinksHtml(lat, lng, name){
+  const nm = encodeURIComponent(name || '장소');
+  const kakao = 'https://map.kakao.com/link/map/' + nm + ',' + (+lat).toFixed(5) + ',' + (+lng).toFixed(5);
+  const google = 'https://www.google.com/maps/search/?api=1&query=' + (+lat).toFixed(5) + ',' + (+lng).toFixed(5);
+  return '<div class="geo-fallback"><a href="' + esc(kakao) + '" target="_blank" rel="noopener noreferrer">🗺️ 카카오맵</a><a href="' + esc(google) + '" target="_blank" rel="noopener noreferrer">🧭 구글맵</a></div>';
+}
+function geoChipsHtml(items, selIdx){
+  return '<div class="geo-chips">' + items.map((it, i) =>
+    '<button type="button" class="geo-chip' + (selIdx === i ? ' sel' : '') + '" data-sug-idx="' + i + '">' +
+      (it.icon ? '<span class="geo-chip-ico emoji">' + esc(it.icon) + '</span>' : '') + '<span>' + esc(it.text) + '</span>' +
+    '</button>').join('') + '</div>';
+}
+function geoBoxRender(box, st, opts){
+  if (!box) return;
+  opts = opts || {};
+  box.hidden = false;
+  if (st.loading){
+    box.innerHTML = '<div class="geo-note"><span class="geo-spin"></span>OpenStreetMap에서 이 좌표 1개의 이름을 찾는 중…</div>';
+    return;
+  }
+  if (!st.ok){
+    box.innerHTML = '<div class="geo-note err">⚠️ ' + esc(geoErrText(st.error)) + '</div>' + geoLinksHtml(opts.lat, opts.lng, opts.name);
+    return;
+  }
+  if (!st.items.length){
+    box.innerHTML = '<div class="geo-note">이 좌표에서 추천할 이름을 찾지 못했어요. 직접 적거나 지도 링크로 확인해 보세요.</div>' + geoLinksHtml(opts.lat, opts.lng, opts.name);
+    return;
+  }
+  box.innerHTML = '<div class="geo-note">📍 추천 이름 ' + st.items.length + '개' + (st.cached ? ' · 저장된 결과' : ' · 이 좌표 1개만 OpenStreetMap에 조회') + ' — 누르면 이름 칸에 들어가요</div>' + geoChipsHtml(st.items, typeof opts.selIdx === 'number' ? opts.selIdx : -1);
+}
+const rowGeoState = {};
+let placeModalGeoState = null;
+async function requestRowSuggestions(row){
+  const key = row.dataset.key;
+  const p = computeStats().placeList.find(x => x.key === key); if (!p) return;
+  const box = row.querySelector('[data-pm-sugg]'); if (!box) return;
+  const info = resolvePlace(p.key, p.lat, p.lng, p.st);
+  const btn = row.querySelector('[data-pm-suggest]');
+  if (btn){ btn.classList.add('busy'); btn.disabled = true; }
+  geoBoxRender(box, { loading:true }, { lat: p.lat, lng: p.lng, name: info.name });
+  const res = await fetchGeoSuggestions(p.lat, p.lng);
+  if (btn){ btn.classList.remove('busy'); btn.disabled = false; }
+  if (res.ok) rowGeoState[key] = res;
+  geoBoxRender(box, res, { lat: p.lat, lng: p.lng, name: info.name, selIdx: -1 });
+}
+function applySuggestionToRow(row, idx){
+  const key = row.dataset.key;
+  const st = rowGeoState[key]; if (!st || !st.items[idx]) return;
+  const it = st.items[idx];
+  const input = row.querySelector('[data-pm-name]'); if (input) input.value = it.text;
+  if (it.icon){
+    row.dataset.draftIcon = it.icon;
+    const ib = row.querySelector('[data-pm-icobtn]'); if (ib) ib.textContent = it.icon;
+    row.querySelectorAll('.pm-ico-opt').forEach(b => b.classList.toggle('sel', (b.dataset.icon || '') === it.icon));
+  }
+  const box = row.querySelector('[data-pm-sugg]');
+  if (box) box.querySelectorAll('.geo-chip').forEach((b, i) => b.classList.toggle('sel', i === idx));
+  if (input) input.focus();
+}
+async function requestPlaceModalSuggestions(){
+  const ctx = state.placeModalCtx; if (!ctx) return;
+  const box = $('placeSugg');
+  const btn = $('placeSuggestBtn');
+  const name = ($('placeNameInput').value || '').trim() || ctx.name || '장소';
+  btn.classList.add('busy'); btn.disabled = true;
+  geoBoxRender(box, { loading:true }, { lat: ctx.lat, lng: ctx.lng, name: name });
+  const res = await fetchGeoSuggestions(ctx.lat, ctx.lng);
+  btn.classList.remove('busy'); btn.disabled = false;
+  if (state.placeModalCtx !== ctx) return;
+  placeModalGeoState = res.ok ? res : null;
+  geoBoxRender(box, res, { lat: ctx.lat, lng: ctx.lng, name: name, selIdx: -1 });
+}
+function applySuggestionToModal(idx){
+  const st = placeModalGeoState; if (!st || !st.items[idx]) return;
+  const it = st.items[idx];
+  $('placeNameInput').value = it.text;
+  if (it.icon){
+    state.placeModalIcon = it.icon;
+    $('placeIconOpts').innerHTML = iconOptionsHtml(state.placeModalIcon);
+  }
+  document.querySelectorAll('#placeSugg .geo-chip').forEach((b, i) => b.classList.toggle('sel', i === idx));
+  $('placeNameInput').focus();
+}
+
+/* ───────── v3: place manager mini map ───────── */
+let pmMiniMap = null, pmMiniRow = null, pmMiniRefLayer = null;
+function getPmRow(key){
+  const rows = document.querySelectorAll('#pmList .pm-row');
+  for (const r of rows) if (r.dataset.key === key) return r;
+  return null;
+}
+function closeMiniMap(){
+  if (pmMiniMap){ try { pmMiniMap.remove(); } catch(e){} }
+  pmMiniMap = null; pmMiniRefLayer = null; pmMiniRow = null; state.pmOpenMapKey = null;
+  const modal = $('placesModal'); if (!modal) return;
+  modal.querySelectorAll('.pm-mapbox').forEach(b => { b.hidden = true; });
+  modal.querySelectorAll('.pm-map').forEach(m => {
+    // Leaflet가 붙인 class·이벤트를 완전히 떼어내기 위해 빈 div로 교체 (한 번에 1개만 유지)
+    const fresh = document.createElement('div');
+    fresh.className = 'pm-map';
+    fresh.setAttribute('data-pm-map', '');
+    m.replaceWith(fresh);
+  });
+  modal.querySelectorAll('[data-pm-mapbtn]').forEach(b => b.classList.remove('open'));
+}
+function miniTileLayers(m, el){
+  if (state.theme === 'dark'){
+    let loaded = 0, errors = 0, swapped = false;
+    // Esri World Dark Gray는 국내에서 zoom 17부터 "Map data not yet available" 빈 타일이 와서
+    // maxNativeZoom 16으로 상위 타일을 확대해 계속 다크 지도를 보여줌
+    const dark = L.tileLayer(TILE_DARK_URL, { maxZoom:19, maxNativeZoom:16, attribution: TILE_DARK_ATTR });
+    dark.on('tileload', () => { loaded++; });
+    dark.on('tileerror', () => {
+      errors++;
+      if (!swapped && loaded === 0 && errors >= 2 && pmMiniMap === m && state.theme === 'dark'){
+        swapped = true;
+        try { m.removeLayer(dark); } catch(e){}
+        if (pmMiniRefLayer){ try { m.removeLayer(pmMiniRefLayer); } catch(e){} pmMiniRefLayer = null; }
+        el.classList.add('tiles-dark-filter');
+        L.tileLayer(TILE_LIGHT_URL, { maxZoom:19, attribution:'&copy; OpenStreetMap contributors' }).addTo(m);
+      }
+    });
+    dark.addTo(m);
+    pmMiniRefLayer = L.tileLayer(TILE_DARK_REF_URL, { maxZoom:19, maxNativeZoom:16, attribution: TILE_DARK_ATTR });
+    pmMiniRefLayer.addTo(m);
+  } else {
+    L.tileLayer(TILE_LIGHT_URL, { maxZoom:19, attribution:'&copy; OpenStreetMap contributors' }).addTo(m);
+  }
+}
+function openMiniMap(row){
+  if (!row) return;
+  closeMiniMap();
+  const key = row.dataset.key;
+  const p = computeStats().placeList.find(x => x.key === key);
+  const box = row.querySelector('[data-pm-mapbox]');
+  const el = row.querySelector('[data-pm-map]');
+  if (!p || !box || !el) return;
+  box.hidden = false;
+  const btn = row.querySelector('[data-pm-mapbtn]'); if (btn) btn.classList.add('open');
+  pmMiniRow = row; state.pmOpenMapKey = key;
+  el.innerHTML = ''; el.classList.remove('tiles-dark-filter');
+  if (!window.L){
+    el.innerHTML = '<div class="pm-map-err">지도 라이브러리(Leaflet CDN)를 불러오지 못했어요.<br>인터넷 연결을 확인해 주세요.</div>';
+    return;
+  }
+  const info = resolvePlace(p.key, p.lat, p.lng, p.st);
+  try {
+    pmMiniMap = L.map(el, { zoomControl:true, attributionControl:true, scrollWheelZoom:false, doubleClickZoom:false, boxZoom:false, keyboard:false, dragging:true, tap:true });
+    pmMiniMap.attributionControl.setPrefix(false);
+    miniTileLayers(pmMiniMap, el);
+    const pin = L.divIcon({ className:'pm-pin-wrap', html:'<div class="pm-pin" style="background:' + info.color + '">' + (info.icon ? esc(info.icon) : '📍') + '</div>', iconSize:[30,30], iconAnchor:[15,15] });
+    L.marker([p.lat, p.lng], { icon: pin, interactive:false, keyboard:false }).addTo(pmMiniMap);
+    pmMiniMap.setView([p.lat, p.lng], 17);
+    setTimeout(() => { if (pmMiniMap) pmMiniMap.invalidateSize(); }, 80);
+    setTimeout(() => { try { box.scrollIntoView({ block:'nearest', behavior:'smooth' }); } catch(e){} }, 90);
+  } catch(err){
+    console.error(err);
+    el.innerHTML = '<div class="pm-map-err">지도를 표시하지 못했어요. 아래 지도 링크를 이용해 주세요.</div>';
+  }
+}
+function toggleRowMap(row){
+  if (pmMiniRow === row && pmMiniMap){ closeMiniMap(); return; }
+  openMiniMap(row);
+}
+function jumpToLastVisit(key){
+  const p = computeStats().placeList.find(x => x.key === key);
+  if (!p || !p.lastDate){ showToast('최근 방문 기록이 없어요'); return; }
+  closePlacesModal();
+  setDate(p.lastDate);
+  let idx = null;
+  (state.day || []).forEach((s, i) => { if (s.k === 'v' && placeKeyOf(s) === key) idx = i; });
+  if (idx != null) selectCard(idx);
+  showToast('최근 방문일 · ' + dateKo(p.lastDate) + (p.lastSh ? ' ' + p.lastSh : ''));
+}
+
+/* ───────── place manager (v3: TOP 목록 + 아이콘 + 지도 + 이름 추천) ───────── */
+function pmSubText(p, info, customName, memo){
+  const parts = [p.lat.toFixed(4) + ', ' + p.lng.toFixed(4)];
+  if (p.lastDate) parts.push('최근 ' + p.lastDate + (p.lastSh ? ' ' + p.lastSh : ''));
+  if (customName) parts.push('기본 이름: ' + info.baseName);
+  if (memo) parts.push('메모: ' + memo);
+  return parts.join(' · ');
+}
 function pmFilteredList(){
   const st = computeStats();
   const q = state.pmQuery.trim().toLowerCase();
   let list = st.placeList;
+  if (state.pmFocusKey) list = list.filter(p => p.key === state.pmFocusKey);
   if (q){
     list = list.filter(p => {
       const info = resolvePlace(p.key, p.lat, p.lng, p.st);
@@ -2058,40 +2491,67 @@ function pmRowHtml(p, rank){
   const info = resolvePlace(p.key, p.lat, p.lng, p.st);
   const custom = state.places[p.key] || {};
   const icon = custom.icon || '';
+  const lat5 = p.lat.toFixed(5), lng5 = p.lng.toFixed(5);
+  const kakao = 'https://map.kakao.com/link/map/' + encodeURIComponent(info.name || '장소') + ',' + lat5 + ',' + lng5;
+  const google = 'https://www.google.com/maps/search/?api=1&query=' + lat5 + ',' + lng5;
   return '<div class="pm-row" data-key="' + esc(p.key) + '" data-draft-icon="' + esc(icon) + '">' +
     '<div class="pm-rank">' + rank + '</div>' +
     '<div class="pm-avatar" style="background:' + info.color + '">' + (icon ? esc(icon) : '📍') + '</div>' +
     '<div class="pm-main">' +
       '<div class="pm-toprow"><div class="pm-name">' + esc(info.name) + '</div>' +
         '<div class="pm-count">' + fmtInt(p.count) + '회 · ' + fmtDurLong(p.dwell) + '</div></div>' +
-      '<div class="pm-sub">' + p.lat.toFixed(4) + ', ' + p.lng.toFixed(4) + (custom.name ? ' · 기본 이름: ' + esc(info.baseName) : '') + (custom.memo ? ' · 메모: ' + esc(custom.memo) : '') + '</div>' +
+      '<div class="pm-sub">' + esc(pmSubText(p, info, custom.name, custom.memo)) + '</div>' +
       '<div class="pm-edit">' +
         '<input class="pm-input" data-pm-name type="text" maxlength="40" placeholder="이름 붙이기 (예: 집, 회사)" value="' + esc(custom.name || '') + '">' +
         '<button type="button" class="pm-ico-btn" data-pm-icobtn title="아이콘 고르기" aria-label="아이콘 고르기">' + (icon ? esc(icon) : '📍') + '</button>' +
         '<button type="button" class="pm-save" data-pm-save>저장</button>' +
       '</div>' +
+      '<div class="pm-actions">' +
+        '<button type="button" class="pm-act" data-pm-mapbtn><span class="emoji">🗺️</span> 위치</button>' +
+        '<button type="button" class="pm-act" data-pm-suggest><span class="emoji">✨</span> 이름 추천</button>' +
+      '</div>' +
       '<div class="pm-icons" data-pm-icons hidden>' + iconOptionsHtml(icon) + '</div>' +
+      '<div class="pm-sugg" data-pm-sugg hidden></div>' +
+      '<div class="pm-mapbox" data-pm-mapbox hidden>' +
+        '<div class="pm-map" data-pm-map></div>' +
+        '<div class="pm-maplinks">' +
+          '<a class="pm-maplink" href="' + esc(kakao) + '" target="_blank" rel="noopener noreferrer"><span class="emoji">🗺️</span> 카카오맵</a>' +
+          '<a class="pm-maplink" href="' + esc(google) + '" target="_blank" rel="noopener noreferrer"><span class="emoji">🧭</span> 구글맵</a>' +
+          '<button type="button" class="pm-maplink lastvisit" data-pm-lastvisit><span class="emoji">🕘</span> 최근 방문일 보기</button>' +
+        '</div>' +
+      '</div>' +
     '</div>' +
   '</div>';
 }
 function renderPlacesModal(){
+  closeMiniMap();
   const list = pmFilteredList();
   $('pmTotal').textContent = list.length + '곳';
+  const fb = $('pmFocus');
+  if (state.pmFocusKey){
+    fb.hidden = false;
+    fb.innerHTML = '<span class="pm-focus-txt"><span class="emoji">📊</span> 통계 TOP 8에서 선택한 장소</span><button type="button" class="pm-focus-clear" data-pm-clearfocus>전체 목록 보기 ✕</button>';
+  } else { fb.hidden = true; fb.innerHTML = ''; }
   const show = list.slice(0, state.pmLimit);
   $('pmList').innerHTML = show.length ? show.map((p, i) => pmRowHtml(p, i + 1)).join('') : '<div class="pm-empty">검색 결과가 없어요</div>';
   const more = $('pmMore');
   if (list.length > show.length){ more.hidden = false; more.textContent = '더 보기 (' + (list.length - show.length) + '곳 남음)'; }
   else more.hidden = true;
 }
-function openPlacesModal(){
+function openPlacesModal(opts){
+  opts = (opts && typeof opts === 'object' && !('target' in opts)) ? opts : {};
   if (!state.dates.length){ showToast('먼저 Timeline.json을 불러와 주세요'); return; }
   state.pmQuery = ''; state.pmLimit = 30;
+  state.pmFocusKey = opts.focusKey || null;
   $('pmSearch').value = '';
   renderPlacesModal();
   $('placesModal').hidden = false;
   const body = $('placesModal').querySelector('.modal-body'); if (body) body.scrollTop = 0;
+  if (opts.openMap && state.pmFocusKey){
+    setTimeout(() => { if (!$('placesModal').hidden){ const row = getPmRow(state.pmFocusKey); if (row) openMiniMap(row); } }, 70);
+  }
 }
-function closePlacesModal(){ $('placesModal').hidden = true; }
+function closePlacesModal(){ closeMiniMap(); $('placesModal').hidden = true; }
 function savePmRow(row){
   const key = row.dataset.key; if (!key) return;
   const name = row.querySelector('[data-pm-name]').value.trim().slice(0, 40);
@@ -2111,26 +2571,172 @@ function savePmRow(row){
     const nm = row.querySelector('.pm-name'); if (nm) nm.textContent = info.name;
     const ib = row.querySelector('[data-pm-icobtn]'); if (ib) ib.textContent = icon || '📍';
     const sb = row.querySelector('.pm-sub');
-    if (sb) sb.textContent = p.lat.toFixed(4) + ', ' + p.lng.toFixed(4) + (name ? ' · 기본 이름: ' + info.baseName : '') + (memo ? ' · 메모: ' + memo : '');
+    if (sb) sb.textContent = pmSubText(p, info, name, memo);
   }
   showToast(next.name ? '‘' + next.name + '’ 저장 · 모든 날짜에 반영' : (icon ? '아이콘 저장 · 모든 날짜에 반영' : '장소 설정을 지웠어요'));
 }
 
-/* ───────── calendar heatmap (v2) ───────── */
-function getCalCache(){
-  if (state.calCache) return state.calCache;
+/* ───────── v3: trips / long-distance collection ───────── */
+function loadTripMode(){
+  try {
+    const v = JSON.parse(localStorage.getItem(LS_TRIP) || '{}');
+    if (v && TRIP_MODES.some(m => m.key === v.mode)) return v.mode;
+  } catch(e){}
+  return '50';
+}
+function saveTripMode(){ try { localStorage.setItem(LS_TRIP, JSON.stringify({ mode: state.tripMode })); } catch(e){} }
+function tripModeLabel(mode){ return mode === 'transit' ? '비행기·기차만' : (mode + 'km+'); }
+function getHomeAnchor(){
+  const freq = (state.meta && state.meta.freq) || [];
+  for (const f of freq) if (f && f.label === 'HOME' && isFinite(f.lat) && isFinite(f.lng)) return [f.lat, f.lng];
+  const st = computeStats();
+  const top = st.placeList && st.placeList[0];
+  return top ? [top.lat, top.lng] : null;
+}
+function computeTripDays(){
+  if (state.tripDaysCache) return state.tripDaysCache;
+  const anchor = getHomeAnchor();
   const out = {};
   for (const [date, d] of state.daysMap){
-    let walk = 0, dist = 0, trip = false;
+    const info = { maxDistM: 0, dist: 0, walk: 0, hasFlight: false, hasTrain: false, modes: new Set(), visits: 0 };
+    const bump = (lat, lng) => {
+      if (!anchor || !isFinite(lat) || !isFinite(lng)) return;
+      const dd = haversine(anchor, [lat, lng]);
+      if (dd > info.maxDistM) info.maxDistM = dd;
+    };
+    for (const s of d.segs){
+      if (s.k === 'v'){ info.visits++; bump(s.lat, s.lng); }
+      else if (s.k === 'a'){
+        info.dist += s.d || 0;
+        if (s.type === 'WALKING') info.walk += s.d || 0;
+        if (s.d > 0) info.modes.add(s.type);
+        if (s.type === 'FLYING') info.hasFlight = true;
+        if (s.type === 'IN_TRAIN') info.hasTrain = true;
+        bump(s.slat, s.slng); bump(s.elat, s.elng);
+      } else if (s.k === 'p'){
+        for (const pt of s.pts) bump(pt[1], pt[2]);
+      }
+    }
+    out[date] = info;
+  }
+  state.tripDaysCache = out;
+  return out;
+}
+function tripQualifies(info, mode){
+  if (!info) return false;
+  if (mode === 'transit') return !!(info.hasFlight || info.hasTrain);
+  const km = Number(mode) || 50;
+  return info.maxDistM >= km * 1000 || info.hasFlight || info.hasTrain || info.dist >= TRIP_DIST_M;
+}
+function tripDateText(t){
+  if (t.days === 1) return t.start + ' (' + weekdayKo(t.start) + ')';
+  const sameYear = t.start.slice(0, 4) === t.end.slice(0, 4);
+  const endTxt = sameYear ? t.end.slice(5) : t.end;
+  return t.start + ' (' + weekdayKo(t.start) + ') ~ ' + endTxt + ' (' + weekdayKo(t.end) + ')';
+}
+function fmtTripKm(km){
+  if (km >= 1000) return Math.round(km).toLocaleString('ko-KR');
+  if (km >= 10) return String(Math.round(km));
+  return km.toFixed(1);
+}
+function buildTrips(){
+  const td = computeTripDays();
+  const mode = state.tripMode;
+  const q = [];
+  for (const date of state.dates){ if (tripQualifies(td[date], mode)) q.push(date); }
+  const groups = [];
+  for (const date of q){
+    const last = groups[groups.length - 1];
+    if (last && addDays(last[last.length - 1], 1) === date) last.push(date);
+    else groups.push([date]);
+  }
+  return groups.reverse().map(g => {
+    let maxM = 0, distM = 0, walkM = 0;
+    const modes = new Set();
+    const names = [], memos = [];
+    for (const date of g){
+      const info = td[date];
+      if (info){
+        if (info.maxDistM > maxM) maxM = info.maxDistM;
+        distM += info.dist; walkM += info.walk;
+        for (const m of info.modes) modes.add(m);
+      }
+      const d = state.daysMap.get(date);
+      if (d){
+        for (const s of d.segs){
+          if (s.k !== 'v') continue;
+          const custom = state.places[placeKeyOf(s)];
+          if (custom && custom.name && names.indexOf(custom.name) < 0) names.push(custom.name);
+        }
+      }
+      const note = state.dayNotes[date];
+      if (note && note.memo && memos.indexOf(note.memo) < 0) memos.push(note.memo);
+    }
+    return {
+      start: g[0], end: g[g.length - 1], days: g.length, dates: g,
+      maxKm: maxM / 1000, distM: distM, walkM: walkM,
+      steps: Math.round(walkM / state.settings.stride),
+      modes: Array.from(modes), names: names, memos: memos
+    };
+  });
+}
+function tripCardHtml(t){
+  const badge = t.days === 1 ? '당일' : t.days + '일';
+  const chips = [];
+  for (const tr of TRIP_TRANSPORT){ if (t.modes.indexOf(tr.type) >= 0) chips.push('<span class="trip-mode-chip"><span class="emoji">' + tr.emoji + '</span> ' + tr.label + '</span>'); }
+  return '<button type="button" class="trip-card" data-trip-start="' + t.start + '">' +
+    '<div class="trip-row1"><span class="trip-date">' + esc(tripDateText(t)) + '</span>' +
+      '<span class="trip-badge' + (t.days > 1 ? ' multi' : '') + '">' + badge + '</span>' +
+      '<span class="trip-go">→</span></div>' +
+    '<div class="trip-row2"><b>집에서 최대 ' + fmtTripKm(t.maxKm) + ' km</b>' +
+      '<span>총 이동 ' + fmtKm(t.distM) + ' km</span>' +
+      '<span>' + fmtInt(t.steps) + '걸음</span></div>' +
+    (chips.length ? '<div class="trip-modes">' + chips.join('') + '</div>' : '') +
+    (t.names.length ? '<div class="trip-note"><span class="trip-note-l">장소</span>' + esc(t.names.slice(0, 4).join(' · ')) + '</div>' : '') +
+    (t.memos.length ? '<div class="trip-note memo"><span class="trip-note-l">메모</span>' + esc(t.memos.slice(0, 2).join(' · ')) + '</div>' : '') +
+  '</button>';
+}
+function renderTripsModal(){
+  const trips = buildTrips();
+  const totalDays = trips.reduce((a, t) => a + t.days, 0);
+  $('tripSummary').innerHTML = '<b>총 ' + trips.length + '번</b>의 여행·장거리 · <b>' + totalDays + '일</b> <span class="trip-sum-th">(' + esc(tripModeLabel(state.tripMode)) + ' 기준)</span>';
+  $('tripChips').querySelectorAll('[data-trip-mode]').forEach(b => b.classList.toggle('on', b.dataset.tripMode === state.tripMode));
+  if (!trips.length){
+    $('tripList').innerHTML = '<div class="pm-empty">이 기준에 맞는 여행·장거리 기록이 없어요.<br>다른 기준을 눌러 보세요.</div>';
+    return;
+  }
+  $('tripList').innerHTML = trips.map(tripCardHtml).join('');
+}
+function openTripsModal(){
+  if (!state.dates.length){ showToast('먼저 Timeline.json을 불러와 주세요'); return; }
+  renderTripsModal();
+  $('tripsModal').hidden = false;
+  const body = $('tripsModal').querySelector('.modal-body'); if (body) body.scrollTop = 0;
+}
+function closeTripsModal(){ $('tripsModal').hidden = true; }
+function setTripMode(mode){
+  if (!TRIP_MODES.some(m => m.key === mode)) return;
+  state.tripMode = mode;
+  saveTripMode();
+  state.calCache = null;
+  renderTripsModal();
+  if (!$('calModal').hidden) renderCalendar();
+}
+
+/* ───────── calendar heatmap (v2 + v3 year/month picker) ───────── */
+function getCalCache(){
+  if (state.calCache) return state.calCache;
+  const td = computeTripDays();
+  const out = {};
+  for (const [date, d] of state.daysMap){
+    let walk = 0, dist = 0;
     for (const s of d.segs){
       if (s.k === 'a'){
         dist += s.d || 0;
         if (s.type === 'WALKING') walk += s.d || 0;
-        if (s.type === 'FLYING' || s.type === 'IN_TRAIN') trip = true;
       }
     }
-    if (dist >= TRIP_DIST_M) trip = true;
-    out[date] = { steps: Math.round(walk / state.settings.stride), dist: dist, trip: trip };
+    out[date] = { steps: Math.round(walk / state.settings.stride), dist: dist, trip: tripQualifies(td[date], state.tripMode), maxDistM: td[date] ? td[date].maxDistM : 0 };
   }
   state.calCache = out;
   return out;
@@ -2153,11 +2759,51 @@ function ymAdd(ym, delta){
   const dt = new Date(Date.UTC(p[0], p[1] - 1 + delta, 1));
   return dt.getUTCFullYear() + '-' + String(dt.getUTCMonth() + 1).padStart(2, '0');
 }
+/* v3: 연도·월 빠른 선택기 */
+function calYearsPresent(){
+  const set = new Set();
+  for (const d of state.dates) set.add(d.slice(0, 4));
+  if (state.calYm) set.add(state.calYm.slice(0, 4));
+  return Array.from(set).sort();
+}
+function calMonthsPresent(year){
+  const set = new Set();
+  for (const d of state.dates) if (d.slice(0, 4) === year) set.add(d.slice(5, 7));
+  return set;
+}
+function renderCalPicker(){
+  const el = $('calPicker'); if (!el) return;
+  const curY = (state.calYm || '').slice(0, 4), curM = (state.calYm || '').slice(5, 7);
+  const pickY = state.calPickYear || curY;
+  const years = calYearsPresent();
+  const hasM = calMonthsPresent(pickY);
+  let months = '';
+  for (let i = 1; i <= 12; i++){
+    const mm = String(i).padStart(2, '0');
+    const has = hasM.has(mm);
+    months += '<button type="button" class="cal-pk-month' + (has ? ' has' : '') + (pickY === curY && mm === curM ? ' on' : '') + '" data-cal-month="' + mm + '" aria-label="' + pickY + '년 ' + i + '월' + (has ? ' · 기록 있음' : '') + '"><span>' + i + '월</span>' + (has ? '<i class="cal-pk-dot"></i>' : '') + '</button>';
+  }
+  el.innerHTML =
+    '<div class="cal-pk-label">연도</div>' +
+    '<div class="cal-pk-years">' + years.map(y => '<button type="button" class="cal-pk-year' + (y === pickY ? ' on' : '') + '" data-cal-year="' + y + '">' + y + '년</button>').join('') + '</div>' +
+    '<div class="cal-pk-label">월</div>' +
+    '<div class="cal-pk-months">' + months + '</div>' +
+    '<div class="cal-pk-hint">점 있는 달은 기록이 있어요 · 연도와 월을 누르면 바로 이동해요</div>';
+}
+function toggleCalPicker(force){
+  const el = $('calPicker'); if (!el) return;
+  const open = force != null ? !!force : el.hidden;
+  el.hidden = !open;
+  const btn = $('calTitle'); if (btn) btn.classList.toggle('open', open);
+  if (open){ state.calPickYear = (state.calYm || '').slice(0, 4); renderCalPicker(); }
+}
 function renderCalendar(){
   const cache = getCalCache();
   const ym = state.calYm; if (!ym) return;
   const p = ym.split('-').map(Number), y = p[0], m = p[1];
-  $('calTitle').textContent = y + '년 ' + m + '월';
+  $('calTitleTxt').textContent = y + '년 ' + m + '월';
+  const tl = $('calTripLegend'); if (tl) tl.textContent = '여행·장거리 (' + tripModeLabel(state.tripMode) + ')';
+  if ($('calPicker') && !$('calPicker').hidden) renderCalPicker();
   $('calWeek').innerHTML = DAY_KO.map((d, i) => '<div class="cal-wd' + (i === 0 ? ' sun' : i === 6 ? ' sat' : '') + '">' + d + '</div>').join('');
   const firstDow = new Date(Date.UTC(y, m - 1, 1)).getUTCDay();
   const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
@@ -2193,10 +2839,11 @@ function renderCalendar(){
 function openCalendar(){
   if (!state.dates.length){ showToast('먼저 Timeline.json을 불러와 주세요'); return; }
   state.calYm = (state.date || state.dates[state.dates.length - 1]).slice(0, 7);
+  toggleCalPicker(false);
   renderCalendar();
   $('calModal').hidden = false;
 }
-function closeCalendar(){ $('calModal').hidden = true; }
+function closeCalendar(){ toggleCalPicker(false); $('calModal').hidden = true; }
 
 /* ───────── backup / restore (v2) ───────── */
 function exportBackup(){
@@ -2401,7 +3048,10 @@ function bindEvents(){
     if (e.target === $('statsModal') || e.target.closest('[data-close-stats]')) $('statsModal').hidden = true;
   });
   $('statsBody').addEventListener('click', (e) => {
-    if (e.target.closest('#statsOpenPlaces')){ $('statsModal').hidden = true; openPlacesModal(); }
+    if (e.target.closest('#statsOpenPlaces')){ $('statsModal').hidden = true; openPlacesModal(); return; }
+    if (e.target.closest('#statsOpenTrips')){ $('statsModal').hidden = true; openTripsModal(); return; }
+    const pr = e.target.closest('[data-place-key]');
+    if (pr){ $('statsModal').hidden = true; openPlacesModal({ focusKey: pr.dataset.placeKey, openMap: true }); }
   });
 
   // legend filter toggles
@@ -2416,13 +3066,21 @@ function bindEvents(){
   $('btnTheme').addEventListener('click', toggleTheme);
 
   // place manager modal
-  $('btnPlaces').addEventListener('click', openPlacesModal);
+  $('btnPlaces').addEventListener('click', () => openPlacesModal());
   $('placesClose').addEventListener('click', closePlacesModal);
   $('placesModal').addEventListener('click', (e) => { if (e.target === $('placesModal')) closePlacesModal(); });
-  $('pmSearch').addEventListener('input', (e) => { state.pmQuery = e.target.value || ''; state.pmLimit = 30; renderPlacesModal(); });
+  $('pmFocus').addEventListener('click', (e) => {
+    if (e.target.closest('[data-pm-clearfocus]')){ state.pmFocusKey = null; renderPlacesModal(); }
+  });
+  $('pmSearch').addEventListener('input', (e) => { state.pmQuery = e.target.value || ''; state.pmLimit = 30; if (state.pmFocusKey && state.pmQuery.trim()) state.pmFocusKey = null; renderPlacesModal(); });
   $('pmMore').addEventListener('click', () => { state.pmLimit += 40; renderPlacesModal(); });
   $('pmList').addEventListener('click', (e) => {
     const row = e.target.closest('.pm-row'); if (!row) return;
+    if (e.target.closest('[data-pm-mapbtn]')){ toggleRowMap(row); return; }
+    if (e.target.closest('[data-pm-suggest]')){ requestRowSuggestions(row); return; }
+    const chip = e.target.closest('[data-sug-idx]');
+    if (chip){ applySuggestionToRow(row, +chip.dataset.sugIdx); return; }
+    if (e.target.closest('[data-pm-lastvisit]')){ jumpToLastVisit(row.dataset.key); return; }
     const opt = e.target.closest('[data-icon]');
     if (opt){
       const ic = opt.dataset.icon || '';
@@ -2451,12 +3109,36 @@ function bindEvents(){
   $('btnCalendar').addEventListener('click', openCalendar);
   $('calClose').addEventListener('click', closeCalendar);
   $('calModal').addEventListener('click', (e) => { if (e.target === $('calModal')) closeCalendar(); });
-  $('calPrev').addEventListener('click', () => { state.calYm = ymAdd(state.calYm, -1); renderCalendar(); });
-  $('calNext').addEventListener('click', () => { state.calYm = ymAdd(state.calYm, 1); renderCalendar(); });
+  $('calPrev').addEventListener('click', () => { state.calYm = ymAdd(state.calYm, -1); toggleCalPicker(false); renderCalendar(); });
+  $('calNext').addEventListener('click', () => { state.calYm = ymAdd(state.calYm, 1); toggleCalPicker(false); renderCalendar(); });
+  $('calTitle').addEventListener('click', () => toggleCalPicker());
+  $('calPicker').addEventListener('click', (e) => {
+    const yb = e.target.closest('[data-cal-year]');
+    if (yb){ state.calPickYear = yb.dataset.calYear; renderCalPicker(); return; }
+    const mb = e.target.closest('[data-cal-month]');
+    if (mb && state.calPickYear){ state.calYm = state.calPickYear + '-' + mb.dataset.calMonth; toggleCalPicker(false); renderCalendar(); }
+  });
+  $('calOpenTrips').addEventListener('click', () => { closeCalendar(); openTripsModal(); });
   $('calGrid').addEventListener('click', (e) => {
     const cell = e.target.closest('[data-cal-date]'); if (!cell) return;
     closeCalendar();
     setDate(cell.dataset.calDate);
+  });
+
+  // trips modal (v3)
+  $('btnTrips').addEventListener('click', openTripsModal);
+  $('tripsClose').addEventListener('click', closeTripsModal);
+  $('tripsModal').addEventListener('click', (e) => { if (e.target === $('tripsModal')) closeTripsModal(); });
+  $('tripChips').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-trip-mode]'); if (!b) return;
+    setTripMode(b.dataset.tripMode);
+  });
+  $('tripList').addEventListener('click', (e) => {
+    const card = e.target.closest('[data-trip-start]'); if (!card) return;
+    const date = card.dataset.tripStart;
+    closeTripsModal();
+    setDate(date);
+    showToast('여행 첫날로 이동 · ' + dateKo(date));
   });
 
   // place modal
@@ -2475,6 +3157,10 @@ function bindEvents(){
     state.placeModalIcon = btn.dataset.icon || '';
     $('placeIconOpts').innerHTML = iconOptionsHtml(state.placeModalIcon);
   });
+  $('placeSuggestBtn').addEventListener('click', requestPlaceModalSuggestions);
+  $('placeSugg').addEventListener('click', (e) => {
+    const chip = e.target.closest('[data-sug-idx]'); if (chip) applySuggestionToModal(+chip.dataset.sugIdx);
+  });
   $('placeModal').addEventListener('click', (e) => { if (e.target === $('placeModal')) closePlaceModal(); });
   $('placeNameInput').addEventListener('keydown', (e) => { if (e.key === 'Enter'){ e.preventDefault(); savePlaceModal(); } });
   $('placeMemoInput').addEventListener('keydown', (e) => { if (e.key === 'Enter'){ e.preventDefault(); savePlaceModal(); } });
@@ -2491,7 +3177,7 @@ function bindEvents(){
     if (!state.dates.length){ showToast('삭제할 데이터가 없습니다'); return; }
     if (!window.confirm('이 브라우저에 저장된 타임라인 데이터(IndexedDB)를 모두 삭제할까요?\n장소 이름·메모·걸음 설정은 유지됩니다.')) return;
     await idbClearAll();
-    state.meta = null; state.dates = []; state.daysMap = new Map(); state.day = null; state.date = null; state.statsCache = null;
+    state.meta = null; state.dates = []; state.daysMap = new Map(); state.day = null; state.date = null; state.statsCache = null; state.tripDaysCache = null;
     state.freqList = []; state.freqByKey = {};
     invalidateSearch();
     $('settingsDrawer').hidden = true;
@@ -2502,7 +3188,7 @@ function bindEvents(){
   // keyboard shortcuts (desktop)
   document.addEventListener('keydown', (e) => {
     if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
-    if (e.key === 'Escape'){ $('statsModal').hidden = true; $('placeModal').hidden = true; $('settingsDrawer').hidden = true; $('placesModal').hidden = true; $('calModal').hidden = true; }
+    if (e.key === 'Escape'){ $('statsModal').hidden = true; $('placeModal').hidden = true; $('settingsDrawer').hidden = true; $('calModal').hidden = true; $('tripsModal').hidden = true; if (!$('placesModal').hidden) closePlacesModal(); }
     if (state.date && e.key === 'ArrowLeft') setDate(addDays(state.date, -1));
     if (state.date && e.key === 'ArrowRight') setDate(addDays(state.date, 1));
   });
@@ -2514,6 +3200,7 @@ async function boot(){
   state.settings = loadSettings();
   state.places = loadLS(LS_PLACES, {});
   state.dayNotes = loadLS(LS_DAYS, {});
+  state.tripMode = loadTripMode();
   state.theme = currentThemeFromLS();
   document.documentElement.dataset.theme = state.theme;
   themeButtonUi();
@@ -2528,6 +3215,7 @@ async function boot(){
       state.meta = meta;
       state.daysMap = new Map(all.map(d => [d.date, d]));
       state.dates = all.map(d => d.date).sort();
+      state.tripDaysCache = null;
       buildFreq(meta.freq || []);
       document.body.classList.remove('no-data');
       ensureMap();
