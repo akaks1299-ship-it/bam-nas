@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
-<title>내 타임라인 v4.12.30.12</title>
+<title>내 타임라인 v5.12.30.13</title>
 <script>try{if(localStorage.getItem('tv_theme_v1')==='dark')document.documentElement.dataset.theme='dark';}catch(e){}</script>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
 <style>
@@ -485,6 +485,27 @@ html[data-theme="dark"] .cal-legend .sw.lv4{background:#34d399}
 .pm-ico-opt.sel{border-color:var(--brand); background:var(--brand-soft); color:var(--brand)}
 .pm-more{width:100%; height:36px; border-radius:10px; border:1px dashed var(--line2); background:var(--card); font-size:11px; font-weight:700; color:var(--ink2); margin-top:8px}
 .pm-empty{padding:18px 10px; text-align:center; font-size:11.5px; color:var(--muted)}
+/* v5: GPS 오차 가까운 장소 자동 병합 */
+.pm-merge-bar{display:flex; align-items:center; gap:6px; margin-bottom:7px}
+.pm-merge-chips{display:flex; gap:4px; flex-wrap:nowrap}
+.pm-radius-chip{height:26px; padding:0 10px; border-radius:999px; border:1px solid var(--line); background:var(--card); color:var(--ink2); font-size:10px; font-weight:800; white-space:nowrap; font-family:inherit; box-shadow:var(--shadow-sm)}
+.pm-radius-chip.on{background:var(--brand); border-color:var(--brand); color:#fff}
+.pm-radius-chip:active{transform:translateY(1px)}
+.pm-merge-hint{margin-left:auto; font-size:9px; font-weight:700; color:var(--faint); white-space:nowrap}
+.pm-merge-line{margin-top:4px; display:flex}
+.pm-merge-badge{height:22px; padding:0 8px; border-radius:999px; border:1px solid #bfdbfe; background:var(--brand-soft); color:var(--brand); font-size:9.5px; font-weight:800; display:inline-flex; align-items:center; gap:3px; white-space:nowrap; font-family:inherit}
+.pm-merge-badge::after{content:'▾'; font-size:8px; margin-left:1px}
+.pm-merge-badge.open::after{content:'▴'}
+.pm-merge-badge:active{transform:translateY(1px)}
+.pm-members{margin-top:5px; padding:6px 8px; border-radius:9px; border:1px dashed var(--line); background:var(--soft); display:flex; flex-direction:column; gap:3px}
+.pm-member-note{font-size:8.8px; color:var(--faint); font-weight:600; line-height:1.35; margin-bottom:1px}
+.pm-member{display:flex; align-items:baseline; gap:5px; font-size:9.5px; color:var(--ink2); font-variant-numeric:tabular-nums}
+.pm-member-idx{flex:0 0 auto; font-size:7px; color:var(--brand)}
+.pm-member-name{flex:1; min-width:0; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.pm-member-meta{flex:0 0 auto; color:var(--muted); font-weight:700; white-space:nowrap}
+.place-merge-tag{font-size:8.5px; font-weight:800; color:var(--brand); background:var(--brand-soft); border:1px solid var(--line); border-radius:999px; padding:1px 5px; margin-left:4px; vertical-align:middle; letter-spacing:0}
+html[data-theme="dark"] .pm-radius-chip.on{color:#06101f}
+html[data-theme="dark"] .pm-merge-badge{border-color:var(--line)}
 
 /* marker bundle connector */
 .spider-link{stroke:#64748b; stroke-width:1.4; opacity:.55}
@@ -778,7 +799,7 @@ html[data-theme="dark"] .nas-item-input:focus{background:var(--card); border-col
     <div class="brand-row">
       <div class="logo emoji">🗺️</div>
       <h1>내 타임라인</h1>
-      <span class="ver" id="verBadge">v4.12.30.12</span>
+      <span class="ver" id="verBadge">v5.12.30.13</span>
       <div class="brand-spacer"></div>
       <div class="top-btns">
         <button class="btn" id="btnStats" type="button"><span class="emoji">📊</span> 통계</button>
@@ -958,6 +979,15 @@ html[data-theme="dark"] .nas-item-input:focus{background:var(--card); border-col
       <button class="close" type="button" id="placesClose" aria-label="닫기">✕</button>
     </div>
     <div class="modal-body">
+      <div class="pm-merge-bar">
+        <div class="pm-merge-chips" id="pmRadiusChips" role="group" aria-label="가까운 장소 합치기 거리">
+          <button type="button" class="pm-radius-chip" data-merge-radius="0" title="합치지 않고 원본 위치 그대로 보기">원본</button>
+          <button type="button" class="pm-radius-chip" data-merge-radius="30" title="30m 이내 가까운 장소 합치기">30m</button>
+          <button type="button" class="pm-radius-chip" data-merge-radius="50" title="50m 이내 가까운 장소 합치기">50m</button>
+          <button type="button" class="pm-radius-chip" data-merge-radius="100" title="100m 이내 가까운 장소 합치기">100m</button>
+        </div>
+        <span class="pm-merge-hint">가까운 장소 자동 합치기</span>
+      </div>
       <div class="pm-top-bar">
         <input class="pm-search" id="pmSearch" type="search" placeholder="이름 · 좌표로 찾기" autocomplete="off">
         <span class="pm-total" id="pmTotal"></span>
@@ -965,7 +995,7 @@ html[data-theme="dark"] .nas-item-input:focus{background:var(--card); border-col
       <div class="pm-focus" id="pmFocus" hidden></div>
       <div class="pm-list" id="pmList"></div>
       <button class="pm-more" id="pmMore" type="button" hidden></button>
-      <p class="hint" style="margin-top:8px">이름과 아이콘을 저장하면 모든 날짜의 같은 장소(타임라인 카드·지도·검색·통계 TOP 8)에 바로 반영돼요. 이 브라우저(localStorage)에만 저장됩니다.<br><span class="emoji">🗺️</span> 위치를 누르면 작은 지도 · 카카오맵/구글맵 · 최근 방문일 보기가 열려요.<br><span class="emoji">✨</span> 이름 추천을 누를 때만 그 좌표 1개를 OpenStreetMap(Nominatim)에 조회해 후보 이름을 가져오고, 결과는 이 브라우저에 캐시돼요.</p>
+      <p class="hint" style="margin-top:8px">이름과 아이콘을 저장하면 모든 날짜의 같은 장소(타임라인 카드·지도·검색·통계 TOP 8)에 바로 반영돼요. 이 브라우저(localStorage)에만 저장됩니다.<br><span class="emoji">🔗</span> GPS 오차로 좁게 갈린 장소는 반경(원본/30/50/100m) 안에서 하나로 합쳐 보여주고, 합친 장소에 이름·아이콘을 저장하면 원래 위치 전부에 함께 저장돼요. 원본을 고르면 언제든 다시 나눠 볼 수 있어요.<br><span class="emoji">🗺️</span> 위치를 누르면 작은 지도 · 카카오맵/구글맵 · 최근 방문일 보기가 열려요.<br><span class="emoji">✨</span> 이름 추천을 누를 때만 그 좌표 1개를 OpenStreetMap(Nominatim)에 조회해 후보 이름을 가져오고, 결과는 이 브라우저에 캐시돼요.</p>
     </div>
   </div>
 </div>
@@ -1049,7 +1079,7 @@ html[data-theme="dark"] .nas-item-input:focus{background:var(--card); border-col
       </div>
       <div class="dsec">
         <h3>정보</h3>
-        <p class="hint">버전 <b>v4.12.30.12</b> · 개인용 · 로컬 전용 앱<br>Leaflet 1.9.4 · 지도 타일 &copy; OpenStreetMap contributors · 다크 지도 &copy; Esri<br><span class="emoji">✨</span> 이름 추천은 버튼을 누를 때만 해당 좌표 1개를 OpenStreetMap(Nominatim)에 조회해요.</p>
+        <p class="hint">버전 <b>v5.12.30.13</b> · 개인용 · 로컬 전용 앱<br>Leaflet 1.9.4 · 지도 타일 &copy; OpenStreetMap contributors · 다크 지도 &copy; Esri<br><span class="emoji">✨</span> 이름 추천은 버튼을 누를 때만 해당 좌표 1개를 OpenStreetMap(Nominatim)에 조회해요.</p>
       </div>
     </div>
   </div>
@@ -1070,12 +1100,12 @@ html[data-theme="dark"] .nas-item-input:focus{background:var(--card); border-col
 (function(){
 'use strict';
 /* ════════════════════════════════════════════════════════════
-   내 타임라인 v4.12.30.12 — 로컬 전용 + 밤 NAS 자동 연동
+   내 타임라인 v5.12.30.13 — 로컬 전용 + 밤 NAS 자동 연동 + 가까운 장소 자동 병합
    · 모든 타임라인 데이터는 브라우저 IndexedDB에만 저장
    · index.html 안에는 어떤 좌표·주소·Timeline 데이터도 넣지 않음
    · ✨ 이름 추천을 누를 때만 해당 좌표 1개를 OpenStreetMap(Nominatim)에 조회
    ════════════════════════════════════════════════════════════ */
-const VERSION = 'v4.12.30.12';
+const VERSION = 'v5.12.30.13';
 const LS_SETTINGS = 'tv_settings_v1';
 const LS_PLACES   = 'tv_places_v1';
 const LS_DAYS     = 'tv_days_v1';
@@ -1083,6 +1113,9 @@ const LS_THEME    = 'tv_theme_v1';
 const LS_FILTER   = 'tv_filter_v1';
 const LS_GEO      = 'tv_geo_v1';
 const LS_TRIP     = 'tv_trip_v1';
+const LS_MERGE    = 'tv_merge_radius_v1';
+const MERGE_RADII = [0, 30, 50, 100];
+const MERGE_RADIUS_DEFAULT = 50;
 const LS_NAS_ITEM = 'tv_nas_item_id';
 const LS_NAS_META = 'tv_nas_meta_v1';
 const NAS_WORKER  = 'https://bam-nas-r2.akaks1299.workers.dev';
@@ -1191,6 +1224,8 @@ const state = {
   pmIconDraft: {},
   pmFocusKey: null,
   pmOpenMapKey: null,
+  mergeRadius: 50,
+  groupCache: null,
   tripMode: '50',
   tripDaysCache: null,
   calPickYear: null,
@@ -1270,6 +1305,16 @@ function loadLS(key, fallback){
   try { const v = JSON.parse(localStorage.getItem(key)); return v && typeof v === 'object' ? v : fallback; } catch(e){ return fallback; }
 }
 function saveLS(key, val){ try { localStorage.setItem(key, JSON.stringify(val)); } catch(e){} }
+function loadMergeRadius(){
+  try {
+    const v = parseInt(localStorage.getItem(LS_MERGE), 10);
+    if (MERGE_RADII.indexOf(v) >= 0) return v;
+  } catch(e){}
+  return MERGE_RADIUS_DEFAULT;
+}
+function saveMergeRadius(r){
+  try { localStorage.setItem(LS_MERGE, String(r)); } catch(e){}
+}
 function loadSettings(){
   const s = loadLS(LS_SETTINGS, {});
   const out = Object.assign({}, DEFAULT_SETTINGS);
@@ -1334,7 +1379,7 @@ function findFreq(key, lat, lng){
   }
   return best;
 }
-function resolvePlace(key, lat, lng, st){
+function resolvePlaceBase(key, lat, lng, st){
   const custom = state.places[key] || null;
   let name, cls, color;
   const freq = (key && state.freqByKey[key]) || findFreq(key, lat, lng);
@@ -1350,6 +1395,31 @@ function resolvePlace(key, lat, lng, st){
     key, name: customName || name, baseName: name, memo: (custom && custom.memo) || '', icon: (custom && custom.icon) || '',
     cls: customName ? 'custom' : cls, color: customName ? PLACE_COLOR.custom : color,
     isCustom: !!(custom && (custom.name || custom.icon || custom.memo))
+  };
+}
+// v5: 가까운 GPS 오차 위치를 하나로 합친 그룹이면 그룹 이름·아이콘·색을 돌려줌
+function resolvePlace(key, lat, lng, st){
+  const own = resolvePlaceBase(key, lat, lng, st);
+  if (!(state.mergeRadius > 0)) return own;
+  const g = groupOfKey(key);
+  if (!g || !g.merged) return own;
+  let nameSrc = null, iconSrc = null, memoSrc = null;
+  for (const m of g.members){
+    const c = state.places[m.key];
+    if (!c) continue;
+    if (!nameSrc && c.name) nameSrc = c;
+    if (!iconSrc && c.icon) iconSrc = c;
+    if (!memoSrc && c.memo) memoSrc = c;
+  }
+  const anchor = g.members[0];
+  const base = resolvePlaceBase(g.key, anchor.lat, anchor.lng, anchor.st);
+  const customName = (nameSrc && nameSrc.name) || '';
+  return {
+    key: key, name: customName || base.baseName, baseName: base.baseName,
+    memo: (memoSrc && memoSrc.memo) || '', icon: (iconSrc && iconSrc.icon) || '',
+    cls: customName ? 'custom' : base.cls, color: customName ? PLACE_COLOR.custom : base.color,
+    isCustom: !!(nameSrc || iconSrc || memoSrc),
+    merged: true, groupKey: g.key, groupSize: g.size, memberIds: g.memberIds
   };
 }
 function placeInfoOfSeg(seg){ return resolvePlace(placeKeyOf(seg), seg.lat, seg.lng, seg.st); }
@@ -1552,6 +1622,7 @@ function applyDatasetToMemory(daysList, meta, opts){
   state.daysMap = new Map(daysList.map(d => [d.date, d]));
   state.dates = daysList.map(d => d.date).sort();
   state.statsCache = null;
+  state.groupCache = null;
   state.calCache = null;
   state.tripDaysCache = null;
   invalidateSearch();
@@ -2115,9 +2186,10 @@ function computeStats(){
         if (s.type === 'WALKING'){ walkDist += s.d; mo.walk += s.d; }
       } else if (s.k === 'v'){
         const key = placeKeyOf(s);
-        const p = places[key] || (places[key] = { key, count:0, dwell:0, lat:s.lat, lng:s.lng, st:s.st, lastDate:'', lastSh:'', lastEh:'', lastS:0 });
+        const p = places[key] || (places[key] = { key, count:0, dwell:0, lat:s.lat, lng:s.lng, st:s.st, lastDate:'', lastSh:'', lastEh:'', lastS:0, sumLat:0, sumLng:0 });
         p.count++; p.dwell += Math.max(0, s.e - s.s);
         p.lat = s.lat; p.lng = s.lng; p.st = s.st;
+        p.sumLat += s.lat; p.sumLng += s.lng;
         if (date > p.lastDate || (date === p.lastDate && s.s >= p.lastS)){
           p.lastDate = date; p.lastSh = s.sh; p.lastEh = s.eh; p.lastS = s.s;
         }
@@ -2127,9 +2199,112 @@ function computeStats(){
     if (hasAct) activityDays++;
   }
   const monthList = Object.keys(months).sort().map(k => Object.assign({ ym:k }, months[k]));
-  const placeList = Object.values(places).sort((a,b) => b.count - a.count || b.dwell - a.dwell);
+  const placeList = Object.values(places).map(p => {
+    p.clat = p.sumLat / p.count; p.clng = p.sumLng / p.count;
+    delete p.sumLat; delete p.sumLng;
+    return p;
+  }).sort((a,b) => b.count - a.count || b.dwell - a.dwell);
   state.statsCache = { totalDays, activityDays, totalDist, walkDist, monthList, byMode, placeList };
   return state.statsCache;
+}
+
+/* ───────── v5: GPS 오차로 갈린 가까운 장소 자동 병합 ───────── */
+function makePlaceGroup(anchor, members, radius){
+  const merged = members.length > 1;
+  let count = 0, dwell = 0, lastDate = '', lastSh = '', lastEh = '', lastS = -Infinity;
+  let wLat = 0, wLng = 0, wSum = 0, maxDist = 0;
+  const ac = [anchor.clat, anchor.clng];
+  for (const m of members){
+    count += m.count; dwell += m.dwell;
+    if (m.lastDate > lastDate || (m.lastDate === lastDate && (m.lastS || 0) >= lastS)){
+      lastDate = m.lastDate; lastSh = m.lastSh || ''; lastEh = m.lastEh || ''; lastS = m.lastS || 0;
+    }
+    const mw = Math.max(1, m.count);
+    wLat += m.clat * mw; wLng += m.clng * mw; wSum += mw;
+    const d = haversine(ac, [m.clat, m.clng]);
+    if (d > maxDist) maxDist = d;
+  }
+  return {
+    key: anchor.key, anchorKey: anchor.key,
+    members: members, memberIds: members.map(m => m.key),
+    size: members.length, merged: merged,
+    count: count, dwell: dwell,
+    lastDate: lastDate, lastSh: lastSh, lastEh: lastEh, lastS: lastS,
+    lat: merged ? (wLat / wSum) : anchor.lat,
+    lng: merged ? (wLng / wSum) : anchor.lng,
+    clat: wLat / wSum, clng: wLng / wSum,
+    st: anchor.st, maxDist: maxDist, radius: radius || 0
+  };
+}
+// 방문 많은 순 greedy: 가장 많이 간 장소를 기준(anchor)으로 mergeRadius 이내(distance between centroids)를 한 그룹으로
+function placeGroups(){
+  const st = computeStats();
+  const radius = state.mergeRadius || 0;
+  const cached = state.groupCache;
+  if (cached && cached.placeListRef === st.placeList && cached.radius === radius) return cached.groups;
+  const list = st.placeList;
+  let groups;
+  if (!radius){
+    groups = list.map(p => makePlaceGroup(p, [p], 0));
+  } else {
+    const used = new Set();
+    groups = [];
+    for (const a of list){
+      if (used.has(a.key)) continue;
+      used.add(a.key);
+      const members = [a];
+      for (const b of list){
+        if (used.has(b.key)) continue;
+        if (haversine([a.clat, a.clng], [b.clat, b.clng]) <= radius){ used.add(b.key); members.push(b); }
+      }
+      groups.push(makePlaceGroup(a, members, radius));
+    }
+  }
+  // 합친 방문 횟수 기준으로 목록 정렬(장소 관리 방문 많은 순 · TOP 8)
+  groups.sort((a, b) => b.count - a.count || b.dwell - a.dwell || b.members[0].count - a.members[0].count);
+  const byKey = {};
+  for (const g of groups) for (const id of g.memberIds) byKey[id] = g;
+  state.groupCache = { placeListRef: list, radius: radius, groups: groups, byKey: byKey };
+  return groups;
+}
+function groupOfKey(key){
+  if (!key) return null;
+  placeGroups();
+  const gc = state.groupCache;
+  return (gc && gc.byKey[key]) || null;
+}
+function groupInfo(g){
+  const anchor = g.members[0];
+  return resolvePlace(g.key, anchor.lat, anchor.lng, anchor.st);
+}
+function groupCustom(g){
+  let name = '', memo = '', icon = '';
+  for (const m of g.members){
+    const c = state.places[m.key];
+    if (!c) continue;
+    if (!name && c.name) name = c.name;
+    if (!icon && c.icon) icon = c.icon;
+    if (!memo && c.memo) memo = c.memo;
+  }
+  return { name: name, memo: memo, icon: icon };
+}
+function placeCustomKeys(key){
+  const g = state.mergeRadius > 0 ? groupOfKey(key) : null;
+  return (g && g.merged) ? g.memberIds.slice() : [key];
+}
+function setMergeRadius(r){
+  r = +r;
+  if (MERGE_RADII.indexOf(r) < 0) return;
+  if (state.mergeRadius === r) return;
+  state.mergeRadius = r;
+  state.groupCache = null;
+  saveMergeRadius(r);
+  invalidateSearch();
+  state.pmLimit = 30;
+  if (!$('placesModal').hidden) renderPlacesModal();
+  if (state.date) renderDay();
+  if (!$('statsModal').hidden) renderStats();
+  showToast(r === 0 ? '병합 끄기 · 원본 장소 그대로 보기' : '가까운 장소 ' + r + 'm 이내 자동 병합');
 }
 function niceCeil(v){
   if (v <= 0) return 1;
@@ -2219,16 +2394,17 @@ function renderStats(){
     '</div>';
   }).join('');
 
-  // top places (v3: 행을 누르면 장소 관리에서 그 장소 지도·이름 보기로 바로 이동)
-  const top = st.placeList.slice(0, 8);
-  const placesHtml = top.map((p, i) => {
-    const info = resolvePlace(p.key, p.lat, p.lng, p.st);
-    const coord = p.lat.toFixed(4) + ', ' + p.lng.toFixed(4);
-    return '<button type="button" class="place-row place-row-btn" data-place-key="' + esc(p.key) + '" title="장소 관리에서 지도·이름 보기">' +
+  // top places (v3: 행을 누르면 장소 관리에서 그 장소 지도·이름 보기로 바로 이동 / v5: 합쳐진 장소 그룹 기준)
+  const top = placeGroups().slice(0, 8);
+  const placesHtml = top.map((g, i) => {
+    const info = groupInfo(g);
+    const coord = g.lat.toFixed(4) + ', ' + g.lng.toFixed(4);
+    const tag = g.merged ? '<span class="place-merge-tag">🔗 ' + g.size + '곳</span>' : '';
+    return '<button type="button" class="place-row place-row-btn" data-place-key="' + esc(g.key) + '" title="장소 관리에서 지도·이름 보기">' +
       '<div class="place-rank">' + (i + 1) + '</div>' +
       '<div class="place-dot" style="background:' + info.color + '"></div>' +
-      '<div class="place-main"><div class="place-name">' + (info.icon ? esc(info.icon) + ' ' : '') + esc(info.name) + '</div><div class="place-sub">' + coord + ' · 총 ' + fmtDurLong(p.dwell) + (p.lastDate ? ' · 최근 ' + p.lastDate : '') + '</div></div>' +
-      '<div class="place-count">' + p.count + '회</div>' +
+      '<div class="place-main"><div class="place-name">' + (info.icon ? esc(info.icon) + ' ' : '') + esc(info.name) + tag + '</div><div class="place-sub">' + coord + ' · 총 ' + fmtDurLong(g.dwell) + (g.lastDate ? ' · 최근 ' + g.lastDate : '') + '</div></div>' +
+      '<div class="place-count">' + g.count + '회</div>' +
       '<span class="place-go">›</span>' +
     '</button>';
   }).join('');
@@ -2257,10 +2433,14 @@ function openPlaceModal(idx){
   if (!s || s.k !== 'v') return;
   const key = placeKeyOf(s);
   const info = placeInfoOfSeg(s);
+  const mg = (state.mergeRadius > 0) ? groupOfKey(key) : null;
   let count = 0, dwell = 0;
-  for (const [, d] of state.daysMap){
-    for (const x of d.segs){
-      if (x.k === 'v' && placeKeyOf(x) === key){ count++; dwell += Math.max(0, x.e - x.s); }
+  if (mg && mg.merged){ count = mg.count; dwell = mg.dwell; }
+  else {
+    for (const [, d] of state.daysMap){
+      for (const x of d.segs){
+        if (x.k === 'v' && placeKeyOf(x) === key){ count++; dwell += Math.max(0, x.e - x.s); }
+      }
     }
   }
   const custom = state.places[key];
@@ -2271,7 +2451,8 @@ function openPlaceModal(idx){
   $('placeInfo').innerHTML =
     '<b>현재 표시 이름</b> ' + (info.icon ? esc(info.icon) + ' ' : '') + esc(info.name) + '<br>' +
     '<span class="coords">' + s.lat.toFixed(5) + ', ' + s.lng.toFixed(5) + '</span> · 이 날짜 ' + s.sh + '–' + (s.ed !== s.sd ? '다음날 ' : '') + s.eh + '<br>' +
-    '전체 <b>' + count + '회</b> 방문 · 총 ' + fmtDurLong(dwell);
+    '전체 <b>' + count + '회</b> 방문 · 총 ' + fmtDurLong(dwell) +
+    (mg && mg.merged ? '<br><span style="color:var(--brand);font-weight:700">🔗 가까운 ' + mg.size + '곳을 하나로 합친 장소</span> · 저장하면 모든 위치에 함께 저장돼요' : '');
   $('placeNameInput').value = custom && custom.name ? custom.name : '';
   $('placeMemoInput').value = custom && custom.memo ? custom.memo : '';
   $('placeIconOpts').innerHTML = iconOptionsHtml(state.placeModalIcon);
@@ -2286,8 +2467,11 @@ function savePlaceModal(){
   const name = $('placeNameInput').value.trim();
   const memo = $('placeMemoInput').value.trim();
   const icon = state.placeModalIcon || '';
-  if (!name && !memo && !icon) delete state.places[ctx.key];
-  else state.places[ctx.key] = { name, memo, icon };
+  const keys = placeCustomKeys(ctx.key); // v5: 합쳐진 그룹이면 모든 memberIds에 함께 저장
+  for (const k of keys){
+    if (!name && !memo && !icon) delete state.places[k];
+    else state.places[k] = { name, memo, icon };
+  }
   saveLS(LS_PLACES, state.places);
   closePlaceModal();
   invalidateSearch();
@@ -2413,9 +2597,9 @@ const rowGeoState = {};
 let placeModalGeoState = null;
 async function requestRowSuggestions(row){
   const key = row.dataset.key;
-  const p = computeStats().placeList.find(x => x.key === key); if (!p) return;
+  const p = groupOfKey(key); if (!p) return;
   const box = row.querySelector('[data-pm-sugg]'); if (!box) return;
-  const info = resolvePlace(p.key, p.lat, p.lng, p.st);
+  const info = groupInfo(p);
   const btn = row.querySelector('[data-pm-suggest]');
   if (btn){ btn.classList.add('busy'); btn.disabled = true; }
   geoBoxRender(box, { loading:true }, { lat: p.lat, lng: p.lng, name: info.name });
@@ -2512,7 +2696,7 @@ function openMiniMap(row){
   if (!row) return;
   closeMiniMap();
   const key = row.dataset.key;
-  const p = computeStats().placeList.find(x => x.key === key);
+  const p = groupOfKey(key);
   const box = row.querySelector('[data-pm-mapbox]');
   const el = row.querySelector('[data-pm-map]');
   if (!p || !box || !el) return;
@@ -2524,11 +2708,17 @@ function openMiniMap(row){
     el.innerHTML = '<div class="pm-map-err">지도 라이브러리(Leaflet CDN)를 불러오지 못했어요.<br>인터넷 연결을 확인해 주세요.</div>';
     return;
   }
-  const info = resolvePlace(p.key, p.lat, p.lng, p.st);
+  const info = groupInfo(p);
   try {
     pmMiniMap = L.map(el, { zoomControl:true, attributionControl:true, scrollWheelZoom:false, doubleClickZoom:false, boxZoom:false, keyboard:false, dragging:true, tap:true });
     pmMiniMap.attributionControl.setPrefix(false);
     miniTileLayers(pmMiniMap, el);
+    if (p.merged){
+      for (let i = 1; i < p.members.length; i++){
+        const m = p.members[i];
+        L.circleMarker([m.clat, m.clng], { radius:4, color:'#ffffff', weight:1.5, opacity:.9, fillColor:info.color, fillOpacity:.75, interactive:false }).addTo(pmMiniMap);
+      }
+    }
     const pin = L.divIcon({ className:'pm-pin-wrap', html:'<div class="pm-pin" style="background:' + info.color + '">' + (info.icon ? esc(info.icon) : '📍') + '</div>', iconSize:[30,30], iconAnchor:[15,15] });
     L.marker([p.lat, p.lng], { icon: pin, interactive:false, keyboard:false }).addTo(pmMiniMap);
     pmMiniMap.setView([p.lat, p.lng], 17);
@@ -2544,12 +2734,12 @@ function toggleRowMap(row){
   openMiniMap(row);
 }
 function jumpToLastVisit(key){
-  const p = computeStats().placeList.find(x => x.key === key);
+  const p = groupOfKey(key);
   if (!p || !p.lastDate){ showToast('최근 방문 기록이 없어요'); return; }
   closePlacesModal();
   setDate(p.lastDate);
   let idx = null;
-  (state.day || []).forEach((s, i) => { if (s.k === 'v' && placeKeyOf(s) === key) idx = i; });
+  (state.day || []).forEach((s, i) => { if (s.k === 'v' && p.memberIds.indexOf(placeKeyOf(s)) >= 0) idx = i; });
   if (idx != null) selectCard(idx);
   showToast('최근 방문일 · ' + dateKo(p.lastDate) + (p.lastSh ? ' ' + p.lastSh : ''));
 }
@@ -2563,33 +2753,56 @@ function pmSubText(p, info, customName, memo){
   return parts.join(' · ');
 }
 function pmFilteredList(){
-  const st = computeStats();
   const q = state.pmQuery.trim().toLowerCase();
-  let list = st.placeList;
-  if (state.pmFocusKey) list = list.filter(p => p.key === state.pmFocusKey);
+  let list = placeGroups();
+  if (state.pmFocusKey) list = list.filter(g => g.key === state.pmFocusKey || g.memberIds.indexOf(state.pmFocusKey) >= 0);
   if (q){
-    list = list.filter(p => {
-      const info = resolvePlace(p.key, p.lat, p.lng, p.st);
-      const coord = p.lat.toFixed(4) + ', ' + p.lng.toFixed(4);
-      return info.name.toLowerCase().includes(q) || coord.includes(q) || (info.memo || '').toLowerCase().includes(q) || String(p.key || '').toLowerCase().includes(q);
+    list = list.filter(g => {
+      const info = groupInfo(g);
+      const coord = g.lat.toFixed(4) + ', ' + g.lng.toFixed(4);
+      if (info.name.toLowerCase().includes(q) || coord.includes(q) || (info.memo || '').toLowerCase().includes(q) || String(g.key || '').toLowerCase().includes(q)) return true;
+      for (const m of g.members){
+        const mi = resolvePlaceBase(m.key, m.lat, m.lng, m.st);
+        const mc = m.lat.toFixed(4) + ', ' + m.lng.toFixed(4);
+        if (mi.name.toLowerCase().includes(q) || mc.includes(q) || String(m.key || '').toLowerCase().includes(q)) return true;
+      }
+      return false;
     });
   }
   return list;
 }
-function pmRowHtml(p, rank){
-  const info = resolvePlace(p.key, p.lat, p.lng, p.st);
-  const custom = state.places[p.key] || {};
+function pmMergeBadgeHtml(g){
+  if (!g.merged) return '';
+  const anchor = g.members[0];
+  const rows = g.members.map((m, i) => {
+    const mi = resolvePlaceBase(m.key, m.lat, m.lng, m.st);
+    const d = haversine([anchor.clat, anchor.clng], [m.clat, m.clng]);
+    return '<div class="pm-member" data-member-key="' + esc(m.key) + '">' +
+      '<span class="pm-member-idx">' + (i === 0 ? '●' : '○') + '</span>' +
+      '<span class="pm-member-name">' + esc(mi.name) + '</span>' +
+      '<span class="pm-member-meta">' + fmtInt(m.count) + '회 · ' + (i === 0 ? '기준' : Math.round(d) + 'm') + '</span>' +
+    '</div>';
+  }).join('');
+  return '<div class="pm-merge-line"><button type="button" class="pm-merge-badge" data-pm-mergebtn aria-expanded="false" title="합친 장소 자세히 보기">🔗 ' + g.size + '곳 통합 · ' + Math.round(g.maxDist) + 'm</button></div>' +
+    '<div class="pm-members" data-pm-members hidden>' +
+      '<div class="pm-member-note">가까운 GPS 오차 위치를 하나로 합쳤어요 (원본/30/50/100m 전환 가능)</div>' + rows +
+    '</div>';
+}
+function pmRowHtml(g, rank){
+  const info = groupInfo(g);
+  const custom = groupCustom(g);
   const icon = custom.icon || '';
-  const lat5 = p.lat.toFixed(5), lng5 = p.lng.toFixed(5);
+  const lat5 = g.lat.toFixed(5), lng5 = g.lng.toFixed(5);
   const kakao = 'https://map.kakao.com/link/map/' + encodeURIComponent(info.name || '장소') + ',' + lat5 + ',' + lng5;
   const google = 'https://www.google.com/maps/search/?api=1&query=' + lat5 + ',' + lng5;
-  return '<div class="pm-row" data-key="' + esc(p.key) + '" data-draft-icon="' + esc(icon) + '">' +
+  return '<div class="pm-row" data-key="' + esc(g.key) + '" data-draft-icon="' + esc(icon) + '"' + (g.merged ? ' data-merged="' + g.size + '"' : '') + '>' +
     '<div class="pm-rank">' + rank + '</div>' +
     '<div class="pm-avatar" style="background:' + info.color + '">' + (icon ? esc(icon) : '📍') + '</div>' +
     '<div class="pm-main">' +
       '<div class="pm-toprow"><div class="pm-name">' + esc(info.name) + '</div>' +
-        '<div class="pm-count">' + fmtInt(p.count) + '회 · ' + fmtDurLong(p.dwell) + '</div></div>' +
-      '<div class="pm-sub">' + esc(pmSubText(p, info, custom.name, custom.memo)) + '</div>' +
+        '<div class="pm-count">' + fmtInt(g.count) + '회 · ' + fmtDurLong(g.dwell) + '</div></div>' +
+      '<div class="pm-sub">' + esc(pmSubText(g, info, custom.name, custom.memo)) + '</div>' +
+      pmMergeBadgeHtml(g) +
       '<div class="pm-edit">' +
         '<input class="pm-input" data-pm-name type="text" maxlength="40" placeholder="이름 붙이기 (예: 집, 회사)" value="' + esc(custom.name || '') + '">' +
         '<button type="button" class="pm-ico-btn" data-pm-icobtn title="아이콘 고르기" aria-label="아이콘 고르기">' + (icon ? esc(icon) : '📍') + '</button>' +
@@ -2612,10 +2825,25 @@ function pmRowHtml(p, rank){
     '</div>' +
   '</div>';
 }
+function updateRadiusChips(){
+  const box = $('pmRadiusChips'); if (!box) return;
+  box.querySelectorAll('[data-merge-radius]').forEach(b => {
+    const on = (+b.dataset.mergeRadius) === (state.mergeRadius || 0);
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+}
 function renderPlacesModal(){
   closeMiniMap();
+  updateRadiusChips();
   const list = pmFilteredList();
-  $('pmTotal').textContent = list.length + '곳';
+  const rawCount = computeStats().placeList.length;
+  const groupCount = placeGroups().length;
+  let totalTxt;
+  if (state.pmQuery.trim() || state.pmFocusKey) totalTxt = list.length + '곳';
+  else if (state.mergeRadius > 0 && groupCount < rawCount) totalTxt = rawCount + ' → ' + groupCount + '곳';
+  else totalTxt = rawCount + '곳';
+  $('pmTotal').textContent = totalTxt;
   const fb = $('pmFocus');
   if (state.pmFocusKey){
     fb.hidden = false;
@@ -2637,7 +2865,12 @@ function openPlacesModal(opts){
   $('placesModal').hidden = false;
   const body = $('placesModal').querySelector('.modal-body'); if (body) body.scrollTop = 0;
   if (opts.openMap && state.pmFocusKey){
-    setTimeout(() => { if (!$('placesModal').hidden){ const row = getPmRow(state.pmFocusKey); if (row) openMiniMap(row); } }, 70);
+    setTimeout(() => {
+      if ($('placesModal').hidden) return;
+      let row = getPmRow(state.pmFocusKey);
+      if (!row){ const g = groupOfKey(state.pmFocusKey); if (g) row = getPmRow(g.key); }
+      if (row) openMiniMap(row);
+    }, 70);
   }
 }
 function closePlacesModal(){ closeMiniMap(); $('placesModal').hidden = true; }
@@ -2645,24 +2878,30 @@ function savePmRow(row){
   const key = row.dataset.key; if (!key) return;
   const name = row.querySelector('[data-pm-name]').value.trim().slice(0, 40);
   const icon = row.dataset.draftIcon || '';
-  const prev = state.places[key] || {};
-  const memo = prev.memo || '';
-  const next = { name: name, memo: memo, icon: icon };
-  if (!next.name && !next.memo && !next.icon) delete state.places[key];
-  else state.places[key] = next;
+  const g0 = groupOfKey(key);
+  const keys = (g0 && g0.merged) ? g0.memberIds.slice() : [key]; // v5: 합쳐진 그룹은 모든 memberIds에 함께 저장
+  let savedMemo = '';
+  for (const k of keys){
+    const prev = state.places[k] || {};
+    const memo = prev.memo || '';
+    if (k === key) savedMemo = memo;
+    const next = { name: name, memo: memo, icon: icon };
+    if (!next.name && !next.memo && !next.icon) delete state.places[k];
+    else state.places[k] = next;
+  }
   saveLS(LS_PLACES, state.places);
   state.statsCache = null; state.calCache = null; invalidateSearch();
   if (state.date) renderDay();
-  const p = computeStats().placeList.find(x => x.key === key);
-  if (p){
-    const info = resolvePlace(p.key, p.lat, p.lng, p.st);
+  const g = groupOfKey(key);
+  if (g){
+    const info = groupInfo(g);
     const av = row.querySelector('.pm-avatar'); if (av) av.textContent = icon || '📍';
     const nm = row.querySelector('.pm-name'); if (nm) nm.textContent = info.name;
     const ib = row.querySelector('[data-pm-icobtn]'); if (ib) ib.textContent = icon || '📍';
     const sb = row.querySelector('.pm-sub');
-    if (sb) sb.textContent = pmSubText(p, info, name, memo);
+    if (sb) sb.textContent = pmSubText(g, info, name, savedMemo);
   }
-  showToast(next.name ? '‘' + next.name + '’ 저장 · 모든 날짜에 반영' : (icon ? '아이콘 저장 · 모든 날짜에 반영' : '장소 설정을 지웠어요'));
+  showToast(name ? '‘' + name + '’ 저장 · 모든 날짜에 반영' : (icon ? '아이콘 저장 · 모든 날짜에 반영' : '장소 설정을 지웠어요'));
 }
 
 /* ───────── v3: trips / long-distance collection ───────── */
@@ -2941,7 +3180,8 @@ function exportBackup(){
     places: state.places,
     dayNotes: state.dayNotes,
     settings: { stride: state.settings.stride, weight: state.settings.weight },
-    theme: state.theme
+    theme: state.theme,
+    mergeRadius: state.mergeRadius
   };
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
@@ -2986,6 +3226,9 @@ async function importBackupFile(file){
       $('setStride').value = state.settings.stride; $('setWeight').value = state.settings.weight;
     }
     if (data.theme === 'dark' || data.theme === 'light') setTheme(data.theme);
+    if (data.mergeRadius !== undefined && MERGE_RADII.indexOf(+data.mergeRadius) >= 0 && +data.mergeRadius !== state.mergeRadius){
+      state.mergeRadius = +data.mergeRadius; state.groupCache = null; saveMergeRadius(state.mergeRadius);
+    }
     state.statsCache = null; state.calCache = null; invalidateSearch();
     if (state.date) renderDay();
     if (!$('statsModal').hidden) renderStats();
@@ -3677,8 +3920,23 @@ function bindEvents(){
   });
   $('pmSearch').addEventListener('input', (e) => { state.pmQuery = e.target.value || ''; state.pmLimit = 30; if (state.pmFocusKey && state.pmQuery.trim()) state.pmFocusKey = null; renderPlacesModal(); });
   $('pmMore').addEventListener('click', () => { state.pmLimit += 40; renderPlacesModal(); });
+  $('pmRadiusChips').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-merge-radius]'); if (!b) return;
+    setMergeRadius(+b.dataset.mergeRadius);
+  });
   $('pmList').addEventListener('click', (e) => {
     const row = e.target.closest('.pm-row'); if (!row) return;
+    if (e.target.closest('[data-pm-mergebtn]')){
+      const btn = e.target.closest('[data-pm-mergebtn]');
+      const box = row.querySelector('[data-pm-members]');
+      if (box){
+        const willOpen = box.hidden;
+        box.hidden = !willOpen;
+        btn.classList.toggle('open', willOpen);
+        btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+      }
+      return;
+    }
     if (e.target.closest('[data-pm-mapbtn]')){ toggleRowMap(row); return; }
     if (e.target.closest('[data-pm-suggest]')){ requestRowSuggestions(row); return; }
     const chip = e.target.closest('[data-sug-idx]');
@@ -3750,7 +4008,8 @@ function bindEvents(){
   $('placeSave').addEventListener('click', savePlaceModal);
   $('placeReset').addEventListener('click', () => {
     const ctx = state.placeModalCtx; if (!ctx) return;
-    delete state.places[ctx.key];
+    const keys = placeCustomKeys(ctx.key); // v5: 합친 그룹이면 모든 memberIds에서 함께 삭제
+    for (const k of keys) delete state.places[k];
     saveLS(LS_PLACES, state.places);
     closePlaceModal(); invalidateSearch(); state.statsCache = null; state.calCache = null; renderDay();
     showToast('장소 이름을 삭제했어요');
@@ -3780,7 +4039,7 @@ function bindEvents(){
     if (!state.dates.length){ showToast('삭제할 데이터가 없습니다'); return; }
     if (!window.confirm('이 브라우저에 저장된 타임라인 데이터(IndexedDB)를 모두 삭제할까요?\n장소 이름·메모·걸음 설정은 유지됩니다.')) return;
     await idbClearAll();
-    state.meta = null; state.dates = []; state.daysMap = new Map(); state.day = null; state.date = null; state.statsCache = null; state.tripDaysCache = null;
+    state.meta = null; state.dates = []; state.daysMap = new Map(); state.day = null; state.date = null; state.statsCache = null; state.groupCache = null; state.tripDaysCache = null;
     state.freqList = []; state.freqByKey = {};
     invalidateSearch();
     $('settingsDrawer').hidden = true;
@@ -3822,6 +4081,8 @@ async function boot(){
   state.places = loadLS(LS_PLACES, {});
   state.dayNotes = loadLS(LS_DAYS, {});
   state.tripMode = loadTripMode();
+  state.mergeRadius = loadMergeRadius();
+  saveMergeRadius(state.mergeRadius);
   state.theme = currentThemeFromLS();
   document.documentElement.dataset.theme = state.theme;
   themeButtonUi();
