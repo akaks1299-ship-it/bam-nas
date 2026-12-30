@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
-<title>내 타임라인 v3.12.30.10</title>
+<title>내 타임라인 v4.12.30.12</title>
 <script>try{if(localStorage.getItem('tv_theme_v1')==='dark')document.documentElement.dataset.theme='dark';}catch(e){}</script>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
 <style>
@@ -375,6 +375,7 @@ body.no-data .datebar, body.no-data .kpis, body.no-data main.main{display:none}
 .drawer-body{flex:1; overflow-y:auto; padding:12px 14px 22px}
 .dsec{margin-bottom:16px}
 .dsec h3{font-size:11px; font-weight:800; color:var(--muted); letter-spacing:.02em; margin:0 0 7px; text-transform:uppercase}
+.dsec h3.nas-h{text-transform:none}
 .drow{display:flex; align-items:center; gap:8px; margin-bottom:7px}
 .drow label{flex:1; font-size:12px; font-weight:600; color:var(--ink2)}
 .drow input{
@@ -717,6 +718,57 @@ html[data-theme="dark"] .cal-pk-month.on .cal-pk-dot{background:#06101f}
 .cal-trip-btn{width:100%; height:32px; margin-top:8px; border-radius:9px; border:1px solid var(--line); background:var(--soft); color:var(--ink); font-size:11px; font-weight:800; display:flex; align-items:center; justify-content:center; gap:4px; font-family:inherit}
 .cal-trip-btn:active{transform:translateY(1px)}
 #btnTrips{font-size:13px}
+/* ═════════ v4: 밤 NAS (OneDrive) 자동 연동 ═════════ */
+.nas-banner{
+  flex:0 0 auto; display:flex; align-items:center; gap:6px; padding:6px 10px;
+  background:linear-gradient(90deg,#eef2ff,#f5f3ff); border-bottom:1px solid #c7d2fe; color:#312e81;
+  font-size:11px; font-weight:700; line-height:1.3;
+}
+.nas-banner-ico{flex:0 0 auto; font-size:13px}
+.nas-banner-txt{flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.nas-banner-btn{flex:0 0 auto; height:26px; padding:0 9px; border-radius:8px; border:1px solid #4f46e5; background:#4f46e5; color:#fff; font-size:10.5px; font-weight:800; white-space:nowrap}
+.nas-banner-btn:active{transform:translateY(1px)}
+.nas-banner-x{flex:0 0 auto; width:24px; height:24px; border:none; background:transparent; color:#6366f1; font-size:12px; border-radius:7px; display:flex; align-items:center; justify-content:center}
+html[data-theme="dark"] .nas-banner{background:linear-gradient(90deg,#1d2452,#1b1f44); border-bottom-color:#343f8f; color:#c7d2fe}
+html[data-theme="dark"] .nas-banner-btn{background:#818cf8; border-color:#818cf8; color:#0a1222}
+html[data-theme="dark"] .nas-banner-x{color:#a5b4fc}
+.btn.big.nas-big{margin-top:7px; background:#fff; border:1px solid #a5b4fc; color:#4338ca; box-shadow:0 6px 14px -9px rgba(79,70,229,.5)}
+.btn.big.nas-big:disabled{opacity:.6}
+html[data-theme="dark"] .btn.big.nas-big{background:var(--card); border-color:#343f8f; color:#c7d2fe}
+.empty-nas{margin:0 0 10px; text-align:left}
+.nas-card{display:flex; flex-direction:column; gap:7px; background:var(--soft); border:1px solid var(--line); border-radius:12px; padding:10px 11px}
+.nas-status{font-size:10.5px; color:var(--muted); line-height:1.45; word-break:break-word}
+.nas-status.err{color:#b91c1c; font-weight:700}
+.nas-status.ok{color:#047857; font-weight:700}
+.nas-status.busy{color:#4338ca; font-weight:700}
+html[data-theme="dark"] .nas-status.err{color:#fca5a5}
+html[data-theme="dark"] .nas-status.ok{color:#6ee7b7}
+html[data-theme="dark"] .nas-status.busy{color:#a5b4fc}
+.nas-account{display:flex; align-items:center; gap:5px; font-size:11.5px; min-width:0}
+.nas-email{font-weight:800; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0}
+.nas-badge{flex:0 0 auto; font-size:9px; font-weight:800; color:#047857; background:#ecfdf5; border:1px solid #a7f3d0; border-radius:999px; padding:1px 6px}
+html[data-theme="dark"] .nas-badge{color:#6ee7b7; background:#0d2b23; border-color:#1d5c4a}
+.nas-btn{height:34px; border-radius:10px; border:1px solid var(--line); background:#fff; font-size:11.5px; font-weight:800; padding:0 11px; display:inline-flex; align-items:center; justify-content:center; gap:4px; white-space:nowrap}
+.nas-btn:disabled{opacity:.55}
+.nas-btn:active{transform:translateY(1px)}
+.nas-btn.primary{background:#4f46e5; border-color:#4f46e5; color:#fff}
+.nas-btn.ghost{background:#fff; color:var(--ink2)}
+.nas-btn.full{width:100%}
+html[data-theme="dark"] .nas-btn{background:var(--card); border-color:var(--line); color:var(--ink)}
+html[data-theme="dark"] .nas-btn.primary{background:#818cf8; border-color:#818cf8; color:#0a1222}
+.nas-btn-row{display:flex; gap:6px; align-items:center}
+.nas-btn-row .nas-btn.primary{flex:1; min-width:0}
+.nas-field{display:flex; flex-direction:column; gap:3px; margin-top:2px}
+.nas-label{font-size:10px; font-weight:700; color:var(--muted)}
+.nas-item-input{width:100%; height:32px; border-radius:9px; border:1px solid var(--line); background:#f8fafc; padding:0 9px; font-size:11px; outline:none; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.nas-item-input:focus{border-color:#93c5fd; background:#fff; box-shadow:0 0 0 3px rgba(59,130,246,.12)}
+html[data-theme="dark"] .nas-item-input{background:var(--input); border-color:var(--line); color:var(--ink)}
+html[data-theme="dark"] .nas-item-input:focus{background:var(--card); border-color:#3b6fc4}
+.nas-helper{font-size:9.5px; color:var(--faint); line-height:1.45}
+.empty-nas .nas-card{padding:9px 10px}
+.empty-nas .nas-status{font-size:10px}
+.empty-nas .nas-btn{height:32px; font-size:11px}
+.empty-nas .nas-helper{font-size:9px}
 </style>
 </head>
 <body class="no-data">
@@ -726,7 +778,7 @@ html[data-theme="dark"] .cal-pk-month.on .cal-pk-dot{background:#06101f}
     <div class="brand-row">
       <div class="logo emoji">🗺️</div>
       <h1>내 타임라인</h1>
-      <span class="ver" id="verBadge">v3.12.30.10</span>
+      <span class="ver" id="verBadge">v4.12.30.12</span>
       <div class="brand-spacer"></div>
       <div class="top-btns">
         <button class="btn" id="btnStats" type="button"><span class="emoji">📊</span> 통계</button>
@@ -746,6 +798,13 @@ html[data-theme="dark"] .cal-pk-month.on .cal-pk-dot{background:#06101f}
       <div class="search-panel" id="searchPanel" hidden></div>
     </div>
   </header>
+
+  <div class="nas-banner" id="nasBanner" hidden role="status">
+    <span class="nas-banner-ico emoji">🌙</span>
+    <span class="nas-banner-txt">밤 NAS에 새 Timeline.json이 있어요!</span>
+    <button class="nas-banner-btn" id="nasBannerGo" type="button">지금 업데이트</button>
+    <button class="nas-banner-x" id="nasBannerClose" type="button" aria-label="알림 닫기">✕</button>
+  </div>
 
   <section class="datebar" id="datebar">
     <button class="nav-btn" id="prevDay" type="button" aria-label="이전 날">◀</button>
@@ -828,7 +887,9 @@ html[data-theme="dark"] .cal-pk-month.on .cal-pk-dot{background:#06101f}
       <h2>내 타임라인을 브라우저에서만</h2>
       <p>Google 타임라인에서 내보낸 <b>Timeline.json</b>을 불러오면<br>그날의 이동 경로·방문지·걸음 수를 한 화면에서 봅니다.</p>
       <button class="btn primary big" id="btnPickEmpty" type="button"><span class="emoji">📂</span> Timeline.json 불러오기</button>
+      <button class="btn big nas-big" id="btnNasEmpty" type="button"><span class="emoji">🌙</span> 밤 NAS에서 불러오기</button>
       <p class="drop-hint">또는 파일을 이 화면에 끌어다 놓으세요</p>
+      <div class="empty-nas" id="nasPanelEmpty"></div>
       <ul class="empty-points">
         <li><span class="emoji">🔒</span> 파일은 어디에도 업로드되지 않고 이 브라우저(IndexedDB)에만 저장</li>
         <li><span class="emoji">⚡</span> 무거운 rawSignals는 버리고 semanticSegments만 사용</li>
@@ -963,6 +1024,11 @@ html[data-theme="dark"] .cal-pk-month.on .cal-pk-dot{background:#06101f}
     </div>
     <div class="drawer-body">
       <div class="dsec">
+        <h3 class="nas-h"><span class="emoji">🌙</span> 밤 NAS (OneDrive) 자동 연동</h3>
+        <div id="nasPanelDrawer"></div>
+        <p class="hint">밤 NAS와 같은 Google 계정으로 로그인하면 OneDrive의 <b>Bam-NAS/Timeline/Timeline.json</b>을 이 브라우저로 직접 받아옵니다. 새 버전이 올라오면 열 때 자동으로 확인해 알려줘요. 받은 내용은 이 기기 IndexedDB에만 저장되고, 장소 이름·메모·설정은 그대로 유지됩니다. 처음 받을 때는 약 60MB라 Wi-Fi를 권장해요.</p>
+      </div>
+      <div class="dsec">
         <h3>걸음 · 칼로리 계산</h3>
         <div class="drow"><label for="setStride">보폭</label><input id="setStride" type="number" min="0.3" max="1.2" step="0.01"><span class="dunit">m</span></div>
         <div class="drow"><label for="setWeight">체중</label><input id="setWeight" type="number" min="30" max="200" step="1"><span class="dunit">kg</span></div>
@@ -983,7 +1049,7 @@ html[data-theme="dark"] .cal-pk-month.on .cal-pk-dot{background:#06101f}
       </div>
       <div class="dsec">
         <h3>정보</h3>
-        <p class="hint">버전 <b>v3.12.30.10</b> · 개인용 · 로컬 전용 앱<br>Leaflet 1.9.4 · 지도 타일 &copy; OpenStreetMap contributors · 다크 지도 &copy; Esri<br><span class="emoji">✨</span> 이름 추천은 버튼을 누를 때만 해당 좌표 1개를 OpenStreetMap(Nominatim)에 조회해요.</p>
+        <p class="hint">버전 <b>v4.12.30.12</b> · 개인용 · 로컬 전용 앱<br>Leaflet 1.9.4 · 지도 타일 &copy; OpenStreetMap contributors · 다크 지도 &copy; Esri<br><span class="emoji">✨</span> 이름 추천은 버튼을 누를 때만 해당 좌표 1개를 OpenStreetMap(Nominatim)에 조회해요.</p>
       </div>
     </div>
   </div>
@@ -1004,12 +1070,12 @@ html[data-theme="dark"] .cal-pk-month.on .cal-pk-dot{background:#06101f}
 (function(){
 'use strict';
 /* ════════════════════════════════════════════════════════════
-   내 타임라인 v3.12.30.10 — 로컬 전용 시안
+   내 타임라인 v4.12.30.12 — 로컬 전용 + 밤 NAS 자동 연동
    · 모든 타임라인 데이터는 브라우저 IndexedDB에만 저장
    · index.html 안에는 어떤 좌표·주소·Timeline 데이터도 넣지 않음
    · ✨ 이름 추천을 누를 때만 해당 좌표 1개를 OpenStreetMap(Nominatim)에 조회
    ════════════════════════════════════════════════════════════ */
-const VERSION = 'v3.12.30.10';
+const VERSION = 'v4.12.30.12';
 const LS_SETTINGS = 'tv_settings_v1';
 const LS_PLACES   = 'tv_places_v1';
 const LS_DAYS     = 'tv_days_v1';
@@ -1017,6 +1083,14 @@ const LS_THEME    = 'tv_theme_v1';
 const LS_FILTER   = 'tv_filter_v1';
 const LS_GEO      = 'tv_geo_v1';
 const LS_TRIP     = 'tv_trip_v1';
+const LS_NAS_ITEM = 'tv_nas_item_id';
+const LS_NAS_META = 'tv_nas_meta_v1';
+const NAS_WORKER  = 'https://bam-nas-r2.akaks1299.workers.dev';
+const NAS_APP_NAME = 'bam-personal';
+const NAS_CONFIG_URL = './firebase-applet-config.json';
+const NAS_SDK_URL = 'https://www.gstatic.com/firebasejs/13.5.1/';
+const NAS_REDIRECT_FLAG = 'tv_nas_redirect_pending';
+const NAS_PENDING_SYNC = 'tv_nas_pending_sync';
 const DB_NAME = 'nae-timeline-db';
 const DB_VER = 1;
 const DEFAULT_SETTINGS = { stride: 0.73, weight: 70 };
@@ -1119,7 +1193,13 @@ const state = {
   pmOpenMapKey: null,
   tripMode: '50',
   tripDaysCache: null,
-  calPickYear: null
+  calPickYear: null,
+  nas: {
+    ready: false, loading: false, loadError: '', fb: null, user: null, email: '',
+    itemId: '', meta: null, checking: false, busy: false, busyLogin: false,
+    checked: false, updateAvailable: false, error: '', progressText: '',
+    pendingSync: false, dismissedETag: '', remoteETag: '', lastNotifiedEmailErr: false
+  }
 };
 
 /* ───────── tiny helpers ───────── */
@@ -1180,9 +1260,9 @@ function haversine(a, b){
 const canonicalKey = (pid) => pid ? String(pid).slice(-12) : '';
 const placeKeyOf = (seg) => seg.pid ? canonicalKey(seg.pid) : ('ll:' + seg.lat.toFixed(4) + ',' + seg.lng.toFixed(4));
 function modeInfo(type){ return MODE[type] || MODE.UNKNOWN; }
-function showToast(msg){
+function showToast(msg, ms){
   const t = $('toast'); t.textContent = msg; t.classList.add('show');
-  clearTimeout(showToast._t); showToast._t = setTimeout(() => t.classList.remove('show'), 2200);
+  clearTimeout(showToast._t); showToast._t = setTimeout(() => t.classList.remove('show'), ms || 2200);
 }
 
 /* ───────── localStorage ───────── */
@@ -1461,19 +1541,28 @@ async function importFile(file){
     return;
   }
   // 메모리 반영
+  $('importOverlay').hidden = true;
+  applyDatasetToMemory(daysList, meta);
+  showToast(meta.dayCount + '일 기록을 불러왔어요 · ' + meta.firstDate + ' ~ ' + meta.lastDate);
+}
+
+function applyDatasetToMemory(daysList, meta, opts){
+  opts = opts || {};
   state.meta = meta;
   state.daysMap = new Map(daysList.map(d => [d.date, d]));
-  state.dates = daysList.map(d => d.date);
+  state.dates = daysList.map(d => d.date).sort();
   state.statsCache = null;
   state.calCache = null;
   state.tripDaysCache = null;
+  invalidateSearch();
   buildFreq(meta.freq);
-  $('importOverlay').hidden = true;
   document.body.classList.remove('no-data');
   ensureMap();
   setTimeout(() => { if (map) map.invalidateSize(); }, 60);
-  setDate(state.dates[state.dates.length-1], { fit:true });
-  showToast(meta.dayCount + '일 기록을 불러왔어요 · ' + meta.firstDate + ' ~ ' + meta.lastDate);
+  const prevDate = state.date;
+  let target = state.dates[state.dates.length-1];
+  if (opts.keepDate && prevDate && state.daysMap.has(prevDate)) target = prevDate;
+  setDate(target, { fit:true });
   refreshDrawerInfo();
 }
 
@@ -2907,6 +2996,519 @@ async function importBackupFile(file){
   }
 }
 
+/* ───────── 밤 NAS (OneDrive) 자동 연동 (v4) ───────── */
+function isValidNasItemId(id){
+  const s = String(id || '').trim();
+  return !!s && s.length <= 400 && !/[/\\?#\s]/.test(s);
+}
+function getNasItemId(){
+  return String(state.nas.itemId || '').trim();
+}
+function loadNasMeta(){
+  try {
+    const raw = JSON.parse(localStorage.getItem(LS_NAS_META) || 'null');
+    return raw && typeof raw === 'object' ? raw : null;
+  } catch(e){ return null; }
+}
+function saveNasMeta(meta){
+  state.nas.meta = meta;
+  try { localStorage.setItem(LS_NAS_META, JSON.stringify(meta)); } catch(e){}
+}
+function nasFmtWhen(ts){
+  const d = new Date(ts);
+  if (isNaN(d.getTime())) return '';
+  const p2 = (n) => String(n).padStart(2,'0');
+  return d.getFullYear() + '.' + p2(d.getMonth()+1) + '.' + p2(d.getDate()) + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes());
+}
+function nasAuthErrText(err){
+  const code = (err && err.code) || '';
+  if (code === 'auth/network-request-failed') return 'Google 로그인에 연결하지 못했어요. 인터넷 연결을 확인해 주세요.';
+  if (code === 'auth/unauthorized-domain') return '이 주소에서는 Google 로그인이 허용되지 않았어요.';
+  if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') return 'Google 로그인을 취소했어요.';
+  return 'Google 로그인에 실패했어요' + (code ? ' (' + code + ')' : '') + '.';
+}
+function nasErrText(err){
+  if (!err) return '밤 NAS 연결 중 문제가 생겼어요.';
+  if (err.status === 403 || err.code === 'email_not_allowed') return '밤 NAS에 허용된 Google 계정으로 로그인해 주세요.';
+  if (err.status === 401 || err.message === 'login_required') return '로그인이 만료됐어요. 다시 Google 로그인해 주세요.';
+  if (err.status === 404) return 'OneDrive에서 Timeline.json을 찾을 수 없어요. Item ID를 확인해 주세요.';
+  if (err.status === 400 || err.code === 'invalid_item_id') return 'Item ID 형식이 올바르지 않아요. OneDrive 항목 ID를 다시 확인해 주세요.';
+  if (err.network || (err.name === 'TypeError')) return '밤 NAS에 연결하지 못했어요. 인터넷 연결을 확인해 주세요.';
+  return (err.message ? String(err.message) : '밤 NAS 연결 중 문제가 생겼어요.').slice(0, 200);
+}
+function nasStatusInfo(){
+  const n = state.nas;
+  if (!n.ready && n.loadError) return { cls:'err', text:'밤 NAS 연결을 준비하지 못했어요. 인터넷 연결을 확인한 뒤 새로고침해 주세요.' };
+  if (!n.ready) return { cls:'', text:'밤 NAS 연결 준비 중…' };
+  if (!n.user) return { cls:'', text:'Google 로그인 후 내 OneDrive의 Timeline.json을 자동으로 받아와요.' };
+  if (n.error) return { cls:'err', text:n.error };
+  if (n.busy) return { cls:'busy', text:n.progressText || '밤 NAS에서 불러오는 중…' };
+  if (n.checking) return { cls:'busy', text:'밤 NAS 최신 버전 확인 중…' };
+  if (!getNasItemId()) return { cls:'', text:'아래 Timeline.json OneDrive Item ID를 입력해 주세요.' };
+  if (n.updateAvailable) return { cls:'busy', text:'새 Timeline.json이 있어요 — [🔄 최신 버전 확인 · 불러오기]로 받아올 수 있어요.' };
+  if (n.meta && n.meta.syncedAt && state.dates.length && (!n.meta.itemId || n.meta.itemId === getNasItemId())){
+    return { cls:'ok', text:'최신 상태 · 마지막 동기화 ' + nasFmtWhen(n.meta.syncedAt) };
+  }
+  return { cls:'', text:'아직 이 Item ID로 받아온 기록이 없어요. [🔄 최신 버전 확인 · 불러오기]를 눌러 주세요.' };
+}
+const NAS_PANEL_TEMPLATE =
+  '<div class="nas-card">' +
+    '<div class="nas-status" data-nas-status>밤 NAS 연결 준비 중…</div>' +
+    '<div class="nas-signedout" data-nas-signedout>' +
+      '<button class="nas-btn primary full" type="button" data-nas="login"><span class="emoji">🔑</span> Google 로그인 (밤 NAS 연결)</button>' +
+    '</div>' +
+    '<div class="nas-signedin" data-nas-signedin hidden>' +
+      '<div class="nas-account"><span class="emoji">👤</span><b class="nas-email" data-nas-email></b><span class="nas-badge">연결됨</span></div>' +
+      '<div class="nas-btn-row">' +
+        '<button class="nas-btn primary" type="button" data-nas="sync"><span class="emoji">🔄</span> 최신 버전 확인 · 불러오기</button>' +
+        '<button class="nas-btn ghost" type="button" data-nas="logout">로그아웃</button>' +
+      '</div>' +
+      '<div class="nas-field">' +
+        '<span class="nas-label">Timeline.json OneDrive Item ID</span>' +
+        '<input class="nas-item-input" data-nas-item type="text" autocomplete="off" spellcheck="false" placeholder="OneDrive Item ID 붙여넣기" aria-label="Timeline.json OneDrive Item ID">' +
+        '<div class="nas-helper">OneDrive에 새 Timeline.json을 올려 항목 ID가 바뀌면 새 값을 붙여넣고 바깥을 누르면 저장돼요. 보통은 이 값 그대로 두면 됩니다.</div>' +
+      '</div>' +
+    '</div>' +
+  '</div>';
+let nasPanelsReady = false;
+function setupNasPanels(){
+  if (nasPanelsReady) return; nasPanelsReady = true;
+  ['nasPanelEmpty', 'nasPanelDrawer'].forEach((id) => {
+    const el = $(id); if (!el) return;
+    el.innerHTML = NAS_PANEL_TEMPLATE;
+    el.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-nas]'); if (!btn || btn.disabled) return;
+      const act = btn.dataset.nas;
+      if (act === 'login') nasLogin();
+      else if (act === 'sync') nasSyncNow({ manual:true, fromClick:true });
+      else if (act === 'logout') nasLogout();
+    });
+    el.addEventListener('change', (e) => {
+      const inp = e.target.closest('[data-nas-item]');
+      if (inp) commitNasItemInput(inp.value, inp);
+    });
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && e.target.matches('[data-nas-item]')){ e.preventDefault(); e.target.blur(); }
+    });
+  });
+}
+function renderNasUi(){
+  const n = state.nas;
+  const st = nasStatusInfo();
+  ['nasPanelEmpty', 'nasPanelDrawer'].forEach((id) => {
+    const host = $(id); if (!host) return;
+    const card = host.querySelector('.nas-card'); if (!card) return;
+    const signedout = card.querySelector('[data-nas-signedout]');
+    const signedin = card.querySelector('[data-nas-signedin]');
+    const showSignedIn = !!(n.ready && n.user);
+    if (signedout) signedout.hidden = !n.ready || showSignedIn;
+    if (signedin) signedin.hidden = !showSignedIn;
+    const statusEl = card.querySelector('[data-nas-status]');
+    if (statusEl){ statusEl.textContent = st.text; statusEl.className = 'nas-status' + (st.cls ? ' ' + st.cls : ''); }
+    const emailEl = card.querySelector('[data-nas-email]');
+    if (emailEl) emailEl.textContent = n.email || 'Google 계정';
+    card.querySelectorAll('[data-nas="login"]').forEach(b => { b.disabled = !!n.busyLogin; });
+    card.querySelectorAll('[data-nas="sync"]').forEach(b => { b.disabled = !!(n.busy || n.checking || n.busyLogin); });
+    card.querySelectorAll('[data-nas="logout"]').forEach(b => { b.disabled = !!(n.busy || n.busyLogin); });
+    card.querySelectorAll('[data-nas-item]').forEach(inp => {
+      if (document.activeElement !== inp && inp.value !== getNasItemId()) inp.value = getNasItemId();
+    });
+  });
+  const big = $('btnNasEmpty');
+  if (big) big.disabled = !!(n.busy || n.busyLogin);
+}
+function showNasBanner(show){
+  const el = $('nasBanner'); if (el) el.hidden = !show;
+}
+function focusNasItemInput(){
+  const drawerOpen = !$('settingsDrawer').hidden;
+  if (!drawerOpen) openDrawer();
+  const inp = $('nasPanelDrawer').querySelector('[data-nas-item]');
+  if (inp){
+    try { inp.scrollIntoView({ block:'center', behavior:'smooth' }); } catch(e){}
+    setTimeout(() => { try { inp.focus(); inp.select(); } catch(e){} }, 80);
+  }
+}
+function commitNasItemInput(raw, inp){
+  const val = String(raw || '').trim();
+  if (val && !isValidNasItemId(val)){
+    showToast('Item ID에 공백이나 / \\ ? # 문자는 들어갈 수 없어요');
+    if (inp) inp.value = getNasItemId();
+    return;
+  }
+  if (val === getNasItemId()) return;
+  state.nas.itemId = val;
+  try { if (val) localStorage.setItem(LS_NAS_ITEM, val); else localStorage.removeItem(LS_NAS_ITEM); } catch(e){}
+  state.nas.error = '';
+  state.nas.dismissedETag = '';
+  state.nas.updateAvailable = false;
+  showNasBanner(false);
+  renderNasUi();
+  if (val && state.nas.ready && state.nas.user) checkNasUpdate({ toast:true });
+  else if (val) showToast('Item ID를 저장했어요');
+  else showToast('Item ID를 비웠어요');
+}
+async function nasGetToken(forceRefresh){
+  const u = state.nas.user;
+  if (!u) { const e = new Error('login_required'); e.status = 401; throw e; }
+  return await u.getIdToken(!!forceRefresh);
+}
+async function nasResolveDownload(itemId){
+  let lastErr = null;
+  for (let attempt = 0; attempt < 2; attempt++){
+    const token = await nasGetToken(attempt > 0);
+    let res;
+    try {
+      res = await fetch(NAS_WORKER + '/onedrive/download-url', {
+        method: 'POST',
+        headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ itemId: itemId })
+      });
+    } catch(err){
+      const e = new Error('network'); e.network = true; throw e;
+    }
+    const data = await res.json().catch(() => null);
+    if (res.status === 401 && attempt === 0){
+      lastErr = new Error((data && data.error) || 'HTTP 401'); lastErr.status = 401; continue;
+    }
+    if (!res.ok || !data || data.ok !== true){
+      const e = new Error((data && data.error) || ('HTTP ' + res.status));
+      e.status = res.status; e.code = data && data.code;
+      throw e;
+    }
+    return data;
+  }
+  throw lastErr || new Error('인증 실패');
+}
+async function nasReadResponseText(res, totalHint, onProgress){
+  const total = Number(res.headers.get('Content-Length')) || Number(totalHint) || 0;
+  if (!res.body || typeof res.body.getReader !== 'function'){
+    const text = await res.text();
+    if (onProgress) onProgress(text.length, text.length || total);
+    return text;
+  }
+  const reader = res.body.getReader();
+  const chunks = [];
+  let recv = 0;
+  for (;;){
+    const step = await reader.read();
+    if (step.done) break;
+    const v = step.value;
+    if (v && v.byteLength){ chunks.push(v); recv += v.byteLength; }
+    if (onProgress) onProgress(recv, total);
+  }
+  try { return await new Blob(chunks, { type:'application/json' }).text(); }
+  catch(e){
+    const all = new Uint8Array(recv);
+    let off = 0;
+    for (const c of chunks){ all.set(c, off); off += c.byteLength; }
+    return new TextDecoder('utf-8').decode(all);
+  }
+}
+async function nasDownloadText(data, itemId){
+  const item = (data && data.item) || {};
+  const totalHint = Number(item.size) || 0;
+  const fmtSub = (recv, total) => {
+    const t = Number(total) || totalHint;
+    if (t > 0) return '(' + (recv / 1048576).toFixed(1) + ' / ' + (t / 1048576).toFixed(1) + ' MB)';
+    return recv > 0 ? '(' + (recv / 1048576).toFixed(1) + ' MB)' : 'OneDrive에서 직접 받는 중…';
+  };
+  $('importTitle').textContent = '밤 NAS에서 받는 중…';
+  $('importSub').textContent = fmtSub(0, totalHint);
+  $('importOverlay').hidden = false;
+  let lastTick = 0;
+  const onProgress = (recv, total) => {
+    const now = Date.now();
+    const done = total && recv >= total;
+    if (!done && now - lastTick < 100) return;
+    lastTick = now;
+    $('importSub').textContent = fmtSub(recv, total);
+    state.nas.progressText = '밤 NAS에서 받는 중… ' + fmtSub(recv, total);
+  };
+  if (data && data.downloadUrl){
+    try {
+      const direct = await fetch(String(data.downloadUrl), { method: 'GET' });
+      if (direct.ok) return await nasReadResponseText(direct, totalHint, onProgress);
+    } catch(err){ /* CORS·네트워크로 직접 다운로드가 막히면 Worker 프록시로 대체 */ }
+  }
+  $('importTitle').textContent = '밤 NAS에서 받는 중…';
+  $('importSub').textContent = 'Worker 프록시로 받는 중…' + (totalHint ? ' (' + (totalHint / 1048576).toFixed(1) + ' MB)' : '');
+  await sleep(20);
+  const token = await nasGetToken();
+  let proxy;
+  try {
+    proxy = await fetch(NAS_WORKER + '/onedrive/content?itemId=' + encodeURIComponent(itemId), {
+      method: 'GET', headers: { 'Authorization': 'Bearer ' + token }
+    });
+  } catch(err){ const e = new Error('network'); e.network = true; throw e; }
+  if (!proxy.ok){
+    const j = await proxy.json().catch(() => null);
+    const e = new Error((j && j.error) || ('HTTP ' + proxy.status));
+    e.status = proxy.status; e.code = j && j.code;
+    throw e;
+  }
+  $('importTitle').textContent = '밤 NAS에서 받는 중…';
+  return await nasReadResponseText(proxy, totalHint, onProgress);
+}
+async function checkNasUpdate(opts){
+  opts = opts || {};
+  const n = state.nas;
+  if (!n.ready || !n.user || n.busy || n.checking) return;
+  const itemId = getNasItemId();
+  if (!itemId){ n.updateAvailable = false; showNasBanner(false); renderNasUi(); return; }
+  n.checking = true; n.error = ''; renderNasUi();
+  try {
+    const data = await nasResolveDownload(itemId);
+    const item = data.item || {};
+    const prev = loadNasMeta();
+    const changed = !prev || prev.itemId !== itemId || String(prev.eTag || '') !== String(item.eTag || '') || Number(prev.size || 0) !== Number(item.size || 0);
+    n.checked = true;
+    n.updateAvailable = !!changed;
+    n.remoteETag = String(item.eTag || '');
+    if (changed){
+      if (n.dismissedETag && n.dismissedETag === n.remoteETag) showNasBanner(false);
+      else showNasBanner(true);
+      if (opts.toast) showToast('밤 NAS에 새 Timeline.json이 있어요!');
+    } else {
+      showNasBanner(false);
+      if (opts.toast) showToast(state.dates.length ? '밤 NAS 최신 상태예요' : '저장된 기록이 없어요. 불러와 주세요.');
+    }
+  } catch(err){
+    n.checked = true; n.updateAvailable = false; showNasBanner(false);
+    n.error = nasErrText(err);
+    if (opts.toast) showToast(n.error);
+    else if ((err && (err.status === 403 || err.code === 'email_not_allowed')) && !n.lastNotifiedEmailErr){
+      n.lastNotifiedEmailErr = true;
+      showToast(n.error);
+    }
+  } finally {
+    n.checking = false; n.progressText = ''; renderNasUi();
+  }
+}
+async function nasSyncNow(opts){
+  opts = opts || {};
+  const n = state.nas;
+  if (n.busy) return;
+  if (!n.ready || !n.user){
+    if (opts.fromClick){
+      if (!n.ready){
+        showToast(n.loadError ? '밤 NAS 연결을 준비하지 못했어요. 인터넷 연결을 확인해 주세요.' : '밤 NAS 연결 준비 중이에요. 잠시 후 다시 시도해 주세요.');
+        return;
+      }
+      n.pendingSync = true;
+      nasLogin();
+    }
+    return;
+  }
+  const itemId = getNasItemId();
+  if (!itemId){
+    n.error = '';
+    renderNasUi();
+    showToast('Timeline.json OneDrive Item ID를 먼저 입력해 주세요.');
+    focusNasItemInput();
+    return;
+  }
+  if (n.checking){
+    showToast('밤 NAS 확인 중이에요. 잠시만 기다려 주세요');
+    return;
+  }
+  n.busy = true; n.error = ''; n.updateAvailable = false; n.progressText = '밤 NAS에 연결하는 중…';
+  showNasBanner(false);
+  renderNasUi();
+  let doneToast = '';
+  try {
+    const data = await nasResolveDownload(itemId);
+    const item = data.item || {};
+    const totalSize = Number(item.size) || 0;
+    const prevMeta = loadNasMeta();
+    const sameAsLocal = !!(prevMeta && prevMeta.itemId === itemId && String(prevMeta.eTag || '') === String(item.eTag || '') && Number(prevMeta.size || 0) === totalSize);
+    if (sameAsLocal && state.dates.length && state.meta){
+      n.checked = true; n.updateAvailable = false; n.remoteETag = String(item.eTag || ''); n.error = '';
+      doneToast = '밤 NAS 최신 상태예요';
+    } else {
+      $('importOverlay').hidden = false;
+      $('importTitle').textContent = '밤 NAS에서 받는 중…';
+      $('importSub').textContent = totalSize ? '(0.0 / ' + (totalSize / 1048576).toFixed(1) + ' MB)' : 'OneDrive에서 받는 중…';
+      await sleep(15);
+      let rawText = await nasDownloadText(data, itemId);
+
+      $('importTitle').textContent = 'Timeline.json 분석 중…';
+      $('importSub').textContent = 'rawSignals는 버리고 semanticSegments만 추려요';
+      await sleep(20);
+
+      let raw;
+      try { raw = JSON.parse(rawText); }
+      catch(parseErr){ throw new Error('Timeline.json을 해석하지 못했어요. 파일이 손상되지 않았는지 확인해 주세요.'); }
+
+      $('importTitle').textContent = '날짜별로 정리하는 중…';
+      await sleep(20);
+      const built = buildCompacted(raw, item.name || 'Timeline.json', totalSize || rawText.length);
+      raw = null; rawText = null;
+
+      $('importTitle').textContent = '브라우저에 저장하는 중…';
+      $('importSub').textContent = built.meta.dayCount + '일 · ' + fmtInt(built.meta.segmentCount) + '개 구간';
+      await sleep(20);
+      await idbSaveDataset(built.daysList, built.meta);
+
+      applyDatasetToMemory(built.daysList, built.meta, { keepDate:true });
+      const meta = {
+        itemId: itemId,
+        eTag: String(item.eTag || ''),
+        size: totalSize || Number(built.meta.fileSize) || 0,
+        name: String(item.name || built.meta.fileName || 'Timeline.json'),
+        syncedAt: Date.now()
+      };
+      saveNasMeta(meta);
+      n.checked = true; n.updateAvailable = false; n.dismissedETag = ''; n.remoteETag = String(item.eTag || ''); n.error = ''; n.lastNotifiedEmailErr = false;
+      $('importOverlay').hidden = true;
+      doneToast = '밤 NAS 동기화 완료 · ' + built.meta.dayCount + '일';
+    }
+  } catch(err){
+    $('importOverlay').hidden = true;
+    n.error = nasErrText(err);
+    showToast(n.error, 3600);
+  } finally {
+    n.busy = false; n.progressText = ''; $('importOverlay').hidden = true; renderNasUi();
+  }
+  if (doneToast) showToast(doneToast);
+}
+async function nasLogin(){
+  const n = state.nas, fb = n.fb;
+  if (!n.ready || !fb || n.busyLogin) return;
+  n.busyLogin = true; n.error = ''; renderNasUi();
+  const authMod = fb.authMod;
+  try {
+    await authMod.signInWithPopup(fb.auth, fb.provider);
+    n.busyLogin = false;
+    n.lastNotifiedEmailErr = false;
+    renderNasUi();
+  } catch(err){
+    const code = (err && err.code) || '';
+    if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment'){
+      try {
+        localStorage.setItem(NAS_REDIRECT_FLAG, '1');
+        if (n.pendingSync) localStorage.setItem(NAS_PENDING_SYNC, '1');
+      } catch(e){}
+      try { n.busyLogin = false; renderNasUi(); await authMod.signInWithRedirect(fb.auth, fb.provider); return; }
+      catch(err2){
+        n.busyLogin = false; n.error = nasAuthErrText(err2); renderNasUi(); showToast(n.error); return;
+      }
+    }
+    n.busyLogin = false;
+    if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request'){
+      n.pendingSync = false;
+      renderNasUi();
+      showToast('Google 로그인을 취소했어요');
+      return;
+    }
+    n.error = nasAuthErrText(err); renderNasUi(); showToast(n.error);
+  }
+}
+async function nasLogout(){
+  const n = state.nas, fb = n.fb;
+  if (!n.ready || !fb || n.busy) return;
+  try {
+    await fb.authMod.signOut(fb.auth);
+    n.user = null; n.email = ''; n.updateAvailable = false; n.error = ''; n.checked = false; n.pendingSync = false;
+    showNasBanner(false);
+    showToast('밤 NAS 연결을 해제했어요');
+  } catch(err){
+    n.error = '로그아웃하지 못했어요: ' + (err && err.message ? err.message : '오류');
+    showToast(n.error);
+  }
+  renderNasUi();
+}
+function initNasPrefs(){
+  const n = state.nas;
+  n.meta = loadNasMeta();
+  let fromUrl = '';
+  try {
+    const u = new URL(location.href);
+    fromUrl = (u.searchParams.get('itemId') || '').trim();
+    if (!fromUrl && u.hash && u.hash.indexOf('itemId=') !== -1){
+      const hp = new URLSearchParams(u.hash.replace(/^#/, ''));
+      fromUrl = (hp.get('itemId') || '').trim();
+    }
+    if (fromUrl){
+      if (isValidNasItemId(fromUrl)){
+        n.itemId = fromUrl;
+        try { localStorage.setItem(LS_NAS_ITEM, fromUrl); } catch(e){}
+      }
+      u.searchParams.delete('itemId');
+      if (u.hash && u.hash.indexOf('itemId=') !== -1){
+        const hp2 = new URLSearchParams(u.hash.replace(/^#/, ''));
+        hp2.delete('itemId');
+        const rest = hp2.toString();
+        u.hash = rest ? ('#' + rest) : '';
+      }
+      try { history.replaceState(null, '', u.pathname + (u.search || '') + (u.hash || '')); } catch(e){}
+    }
+  } catch(e){}
+  if (!n.itemId){
+    try { n.itemId = (localStorage.getItem(LS_NAS_ITEM) || '').trim(); } catch(e){}
+  }
+}
+async function initNas(){
+  setupNasPanels();
+  renderNasUi();
+  const n = state.nas;
+  n.loading = true;
+  try {
+    const cfgRes = await fetch(NAS_CONFIG_URL, { cache: 'no-store' });
+    if (!cfgRes.ok) throw new Error('config HTTP ' + cfgRes.status);
+    const cfg = await cfgRes.json();
+    const appMod = await import(NAS_SDK_URL + 'firebase-app.js');
+    const authMod = await import(NAS_SDK_URL + 'firebase-auth.js');
+    let app;
+    try { app = (appMod.getApps && appMod.getApps().find(a => a.name === NAS_APP_NAME)) || appMod.initializeApp(cfg, NAS_APP_NAME); }
+    catch(e){ app = appMod.initializeApp(cfg, NAS_APP_NAME); }
+    const auth = authMod.getAuth(app);
+    const provider = new authMod.GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: 'select_account' });
+    n.fb = { app: app, auth: auth, authMod: authMod, provider: provider };
+    n.ready = true; n.loading = false;
+    let redirectPending = false;
+    try {
+      redirectPending = localStorage.getItem(NAS_REDIRECT_FLAG) === '1';
+      if (redirectPending) localStorage.removeItem(NAS_REDIRECT_FLAG);
+    } catch(e){}
+    if (redirectPending){
+      try { await authMod.getRedirectResult(auth); }
+      catch(err){ n.error = nasAuthErrText(err); showToast(n.error); }
+    }
+    authMod.onAuthStateChanged(auth, (user) => {
+      n.user = user || null;
+      n.email = (user && user.email) || '';
+      n.lastNotifiedEmailErr = false;
+      n.checked = false;
+      n.updateAvailable = false;
+      n.error = '';
+      showNasBanner(false);
+      if (user){
+        let pend = false;
+        try {
+          pend = localStorage.getItem(NAS_PENDING_SYNC) === '1';
+          if (pend) localStorage.removeItem(NAS_PENDING_SYNC);
+        } catch(e){}
+        const autoSync = n.pendingSync || pend;
+        n.pendingSync = false;
+        renderNasUi();
+        if (autoSync && getNasItemId()) nasSyncNow({ manual:true });
+        else if (autoSync){ openDrawer(); showToast('Timeline.json OneDrive Item ID를 먼저 입력해 주세요.'); }
+        else checkNasUpdate({});
+      } else {
+        n.pendingSync = false;
+        renderNasUi();
+      }
+    });
+  } catch(err){
+    n.loading = false; n.ready = false;
+    n.loadError = err && err.message ? err.message : String(err);
+    console.warn('밤 NAS init failed:', err);
+    renderNasUi();
+  }
+}
+
 /* ───────── settings drawer ───────── */
 function refreshDrawerInfo(){
   const box = $('dataInfo');
@@ -2927,6 +3529,7 @@ function openDrawer(){
   $('setStride').value = state.settings.stride;
   $('setWeight').value = state.settings.weight;
   refreshDrawerInfo();
+  renderNasUi();
   $('settingsDrawer').hidden = false;
 }
 function applySettings(){
@@ -3185,6 +3788,24 @@ function bindEvents(){
     showToast('브라우저 저장 데이터를 삭제했어요');
   });
 
+  // 밤 NAS (v4)
+  $('btnNasEmpty').addEventListener('click', () => {
+    const n = state.nas;
+    if (n.busy || n.busyLogin) return;
+    if (!n.ready){
+      showToast(n.loadError ? '밤 NAS 연결을 준비하지 못했어요. 인터넷 연결을 확인해 주세요.' : '밤 NAS 연결 준비 중이에요. 잠시 후 다시 시도해 주세요.');
+      return;
+    }
+    if (!n.user){ n.pendingSync = true; nasLogin(); return; }
+    if (!getNasItemId()){ openDrawer(); nasSyncNow({ fromClick:true }); return; }
+    nasSyncNow({ manual:true, fromClick:true });
+  });
+  $('nasBannerGo').addEventListener('click', () => nasSyncNow({ manual:true, fromClick:true }));
+  $('nasBannerClose').addEventListener('click', () => {
+    state.nas.dismissedETag = state.nas.remoteETag || '';
+    showNasBanner(false);
+  });
+
   // keyboard shortcuts (desktop)
   document.addEventListener('keydown', (e) => {
     if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
@@ -3204,6 +3825,7 @@ async function boot(){
   state.theme = currentThemeFromLS();
   document.documentElement.dataset.theme = state.theme;
   themeButtonUi();
+  initNasPrefs();
   const fl = loadLS(LS_FILTER, []);
   state.filters = new Set(Array.isArray(fl) ? fl.filter(k => FILTER_GROUPS.some(g => g.key === k)) : []);
   bindEvents();
@@ -3234,6 +3856,7 @@ async function boot(){
   refreshDrawerInfo();
   window.__appState = state;
   window.__appReady = true;
+  void initNas();
 }
 
 document.addEventListener('DOMContentLoaded', boot);
